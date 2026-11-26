@@ -490,6 +490,8 @@ namespace CapriDesktop
         internal double Size = 240;
         internal double Breathe;
         internal double Tilt;
+        internal double Lean;
+        internal double Lift;
         internal bool FacingLeft;
         internal Point Centre;
         // How long she's been asleep sitting up, which sets where her z's are, or -1 awake.
@@ -501,12 +503,12 @@ namespace CapriDesktop
         {
             double tall = Size * shown.Height;
             double wide = tall * shown.Wide / shown.Strip.PixelSize.Height;
-            return new Rect(Centre.X - wide / 2 + shown.ShiftX * Size, Centre.Y - tall / 2 + shown.ShiftY * Size, wide, tall);
+            return new Rect(Centre.X + Lean - wide / 2 + shown.ShiftX * Size, Centre.Y + Lift - tall / 2 + shown.ShiftY * Size, wide, tall);
         }
 
         internal Matrix Pose
         {
-            get { return Matrix.CreateTranslation(-Centre.X, -Centre.Y) * Matrix.CreateScale(FacingLeft ? -1 : 1, 1) * Matrix.CreateRotation(Tilt * Math.PI / 180) * Matrix.CreateTranslation(Centre.X, Centre.Y + Breathe); }
+            get { return Matrix.CreateTranslation(-Centre.X, -Centre.Y) * Matrix.CreateScale(FacingLeft ? -1 : 1, 1) * Matrix.CreateRotation(Tilt * Math.PI / 180) * Matrix.CreateTranslation(Centre.X + Lean, Centre.Y + Lift + Breathe); }
         }
 
         internal bool Opaque(Point at, int radius = 6)
@@ -1421,6 +1423,7 @@ namespace CapriDesktop
             if (!away || quitting) return;
             Halt();
             SetAway(false);
+            DismissHarnessPanel();
             if (!IsVisible) { Show(); Look.OnTopAgain(this); }
             walking = false;
             seat = null;
@@ -8578,6 +8581,7 @@ namespace CapriDesktop
             StopHearing();
             StopRemote();
             if (OperatingSystem.IsMacOS()) { macQuit.Request(code); return; }
+            StopHarness();
             if (husk != null) husk.Dispose();
             StopAwake();
             CloseMainframe();
@@ -8592,7 +8596,7 @@ namespace CapriDesktop
         private readonly Queue<HuskAct> huskLines = new Queue<HuskAct>();
         private string huskMood;
         private double huskMoodAt = -10;
-        internal const string HuskHelp = "Code/Husk Mode works on Windows, Mac and Linux. Mainframe > Settings > Advanced Settings > BRAIN > Code/Husk Mode picks Off, Claude Code, Codex, OpenCode or All. Both, picked before OpenCode was added, stays Claude Code + Codex until another choice. It installs only Capri's hooks, or for OpenCode her own plugin file, and backs up settings first. Restart the coding app after picking a mode, and trust her hooks in Codex when it asks. She watches prompts, tools, failures, approvals, completion, subagents and compacting. Tool captions are silent and at least four seconds apart. Approvals get her attention and voice when it is on; answer in the coding app. On Mac and Linux she shows a short completion answer and a subagent count in her bubble. With a cloud brain, observed actions go to that brain when you ask about them, with keys and tokens removed first. Off stops the listener and removes only her hooks. She never approves or controls the coding assistant. Use these facts only when asked about Code/Husk Mode.";
+        internal const string HuskHelp = "Code/Husk Mode works on Windows, Mac and Linux. Mainframe > Settings > Advanced Settings > BRAIN > Code/Husk Mode picks Off, Claude Code, Codex, OpenCode or All. Any other named agent harness can send events to her listener and is watched under Claude Code or All. Both, picked before OpenCode was added, stays Claude Code + Codex until another choice. It installs only Capri's hooks, or for OpenCode her own plugin file, and backs up settings first. Restart the coding app after picking a mode, and trust her hooks in Codex when it asks. She watches prompts, tools, failures, approvals, completion, subagents and compacting. Tool captions are silent and at least four seconds apart. Approvals get her attention and voice when it is on; answer in the coding app. On Mac and Linux she shows a short completion answer and a subagent count in her bubble. With a cloud brain, observed actions go to that brain when you ask about them, with keys and tokens removed first. Off stops the listener and removes only her hooks. She never approves or controls the coding assistant. Use these facts only when asked about Code/Husk Mode.";
         internal Action<Action> HuskQueue = delegate(Action action) { ThreadPool.QueueUserWorkItem(delegate { action(); }); };
         internal Func<string> HuskExe = HuskHooks.Executable;
         internal Action<string, bool> HuskSaid;
@@ -8611,10 +8615,13 @@ namespace CapriDesktop
             Saved.HuskMode = HuskWatch.Allowed(Saved.HuskMode);
             husk = new HuskWatch(Program.Smoke ?? folder);
             HuskHooks.BackupFolder = Program.Smoke ?? folder;
+            husk.Visuals = Program.Smoke == null;
             husk.Clock = delegate { return Now; };
             husk.Language = delegate { return Brain.Language; };
             husk.Verbose = delegate { return !Saved.NoHuskVerbosity; };
             husk.Dispatch = delegate(Action action) { Dispatcher.UIThread.Post(action); };
+            husk.FindWindow = delegate(string source, string cwd, string title) { return FindHuskWindow(source, cwd, title); };
+            husk.Foreground = delegate { try { return Hands.Foreground(); } catch (Exception) { return IntPtr.Zero; } };
             husk.Show = delegate(HuskAct act)
             {
                 if (Dispatcher.UIThread.CheckAccess()) ShowHusk(act);
@@ -8646,7 +8653,7 @@ namespace CapriDesktop
         {
             if (quitting || huskChanging || husk == null) return;
             mode = HuskWatch.Allowed(mode);
-            if (mode == 0) { husk.Stop(); huskAgents.Clear(); huskLines.Clear(); }
+            if (mode == 0) { husk.Stop(); huskAgents.Clear(); huskLines.Clear(); StopHarness(); }
             Saved.HuskMode = mode;
             Save();
             huskChanging = true;
@@ -8695,6 +8702,7 @@ namespace CapriDesktop
                 else if (act.Kind == "done" && seat == null) Play(grin);
                 else if (act.Kind == "error") { Play(seat == null ? idle : perch); blinkWith = Blinks(false); }
             }
+            HarnessReact(act);
             if (!Hushed && !away && (attention || act.Kind == "failure" || act.Kind == "error")) Sfx.Play(Cue.Bonk);
             else if (!Hushed && !away && act.Kind == "done") Sfx.Play(Cue.Click);
             if (string.IsNullOrWhiteSpace(act.Line)) return;

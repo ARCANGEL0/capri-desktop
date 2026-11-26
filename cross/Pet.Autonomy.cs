@@ -12,6 +12,7 @@ namespace CapriDesktop
         private GuideFx guide;
         private bool guideStarting;
         private bool guiding;
+        private bool guideQuiet;
         private bool peeking;
         private PixelPoint guideSpot;
         private PixelRect guideTarget;
@@ -28,6 +29,7 @@ namespace CapriDesktop
         internal void TickAutonomy(double now)
         {
             if (Program.Smoke != null || away || quitting) return;
+            TickHarness(now);
             AmbientFx effects = EnsureAmbient();
             if (effects != null)
             {
@@ -173,6 +175,7 @@ namespace CapriDesktop
             guide?.Stop();
             guide = null;
             guiding = false;
+            guideQuiet = false;
             guideStarting = true;
             guideSpot = SpotNear(target);
             guideTarget = target;
@@ -288,7 +291,7 @@ namespace CapriDesktop
             guideUntil = Now + 12;
             guideTapAt = Now + 2.5;
             Play(grin);
-            Talk.Answer("(show you around)", guideLine);
+            if (!guideQuiet) Talk.Answer("(show you around)", guideLine);
             Sfx.Play(Cue.Click);
         }
 
@@ -297,6 +300,7 @@ namespace CapriDesktop
             if (guide != null) { guide.Stop(); guide = null; }
             guiding = false;
             guideStarting = false;
+            guideQuiet = false;
             nextRoamAt = Now + 30;
             if (!quitting && !away && !dragging && !falling) Play(seat != null ? perch : idle);
         }

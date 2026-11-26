@@ -4754,7 +4754,33 @@ namespace CapriDesktop
                 if (pet.HuskMood != "interrupt" || lines[lines.Count - 1] != HuskWords.Line("English", 15, "Codex")) throw new Exception("A Codex interrupt did not show its paused line.");
                 now += 601; HuskFeed("claude", "SessionEnd");
                 if (pet.HuskMood != "bye" || lines[lines.Count - 1] != HuskWords.Line("English", 13, "Claude Code")) throw new Exception("Ending a session did not get her goodbye.");
-                if (!pet.Brain.HuskFacts().Contains("Code/Husk Mode works on Windows, Mac and Linux") || !pet.Brain.HuskFacts().Contains("never approves or controls")) throw new Exception("Her cross self-knowledge missed Husk mode or its observer role.");
+                Dictionary<string, object> generic = HuskHook.Adapt(HuskEvent("permission", "session_id", "cline:smoke", "message", "Run tests?"), "cline");
+                if (HuskJson.Text(generic, "source") != "cline" || HuskJson.Text(generic, "session_id") != "cline:smoke" || HuskJson.Text(generic, "hook_event_name") != "Notification" || HuskJson.Text(generic, "notification_type") != "permission_prompt" || HuskJson.Text(generic, "message") != "Run tests?") throw new Exception("A named agent harness event was not adapted to Capri's shared Husk events.");
+                before = acts.Count; HuskFeed("cline", "permission", "session_id", "cline:smoke", "message", "Run tests?");
+                if (acts.Count != before + 1 || acts[before].Kind != "approval" || acts[before].Source != "cline" || !acts[before].Point || acts[before].Question != "Run tests?" || acts[before].Ticker != "Cline · needs OK" || lines[lines.Count - 1] != "Cline needs your OK. Run tests?") throw new Exception("A named agent harness approval did not point at its window and keep its own line.");
+                before = acts.Count; HuskFeed("cline", "tool_failure", "session_id", "cline:smoke", "message", "Build broke.");
+                if (acts.Count != before + 1 || acts[before].Kind != "failure" || !acts[before].Impact || acts[before].Detail != "Build broke.") throw new Exception("A named agent harness failure did not carry the impact frame and error line.");
+                before = acts.Count; HuskFeed("cline", "done", "session_id", "cline:smoke", "reply", "Fixed it.");
+                if (acts.Count != before + 1 || acts[before].Kind != "done" || !acts[before].Celebrate || acts[before].Summary != "Fixed it." || acts[before].Reply != "Fixed it.") throw new Exception("A named agent harness completion did not carry the full summary for her away panel.");
+                HuskFeed("cline", "user_prompt", "session_id", "cline:smoke", "message", "Keep going.");
+                bool visualsWas = pet.Husk.Visuals;
+                pet.Husk.Visuals = true;
+                try
+                {
+                    before = acts.Count; now += 15;
+                    typeof(Pet).GetMethod("TickHusk", fields).Invoke(pet, null);
+                    if (acts.Count != before + 1 || acts[before].Kind != "thinking" || acts[before].Detail != "15s" || !acts[before].Ticker.Contains("thinking")) throw new Exception("Fifteen quiet seconds did not start her Husk thinking ticker.");
+                    before = acts.Count; now += 25;
+                    typeof(Pet).GetMethod("TickHusk", fields).Invoke(pet, null);
+                    if (acts.Count != before + 1 || acts[before].Detail != "40s") throw new Exception("Forty quiet seconds did not update her Husk thinking ticker.");
+                    before = acts.Count; now += 80;
+                    typeof(Pet).GetMethod("TickHusk", fields).Invoke(pet, null);
+                    if (acts.Count != before + 1 || acts[before].Detail != "120s") throw new Exception("Two quiet minutes did not update her Husk thinking ticker.");
+                }
+                finally { pet.Husk.Visuals = visualsWas; }
+                if (typeof(Pet).GetField("harnessFx", fields).GetValue(pet) != null || typeof(HarnessPanel).GetField("open", fields | System.Reflection.BindingFlags.Static).GetValue(null) != null) throw new Exception("Smoke mode opened a harness effect or answer panel.");
+                if (!pet.Brain.HuskFacts().Contains("Code/Husk Mode works on Windows, Mac and Linux") || !pet.Brain.HuskFacts().Contains("never approves or controls") || !pet.Brain.HuskFacts().Contains("other named agent harness")) throw new Exception("Her cross self-knowledge missed Husk mode or its observer role.");
+                checks.Add("PASS cross agent harness: generic named sources, shared approval/failure/completion events, pointing and summary data, 15s/40s/120s thinking ticker, and no smoke-mode effects");
                 checks.Add("PASS cross husk acting: both source filters, prompt wake, silent throttled tools, failures, approvals and questions, Quiet, completion answer, subagent count, compacting, interrupt and session words; self-knowledge stays observational");
 
                 pet.HuskSaid = null; pet.Talk.Answer("(husk test)", "Keep this reply.");
@@ -4804,6 +4830,9 @@ namespace CapriDesktop
                     if (!OperatingSystem.IsWindows() && File.GetUnixFileMode(Path.Combine(route, HuskHook.Discovery)) != (UnixFileMode.UserRead | UnixFileMode.UserWrite)) throw new Exception("The cross Husk discovery token was not private to its user.");
                     using (HuskInput input = new HuskInput(HuskJson.Write(HuskEvent("PermissionRequest", "tool_name", "exec_command", "tool_input", HuskJson.Map("description", "Local tests?")))))
                         if (HuskHook.Run("codex", input, Path.Combine(route, HuskHook.Discovery)) != 0 || !delivered.WaitOne(1000) || HuskJson.Text(received, "hook_event_name") != "Notification" || HuskJson.Text(received, "session_id") != "codex:cross-husk") throw new Exception("The cross hook did not deliver and adapt a loopback event.");
+                    delivered.Reset();
+                    using (HuskInput input = new HuskInput(HuskJson.Write(HuskJson.Map("hook_event_name", "tool_failure", "message", "Build broke."))))
+                        if (HuskHook.Run("cline", input, Path.Combine(route, HuskHook.Discovery)) != 0 || !delivered.WaitOne(1000) || HuskJson.Text(received, "hook_event_name") != "PostToolUseFailure" || HuskJson.Text(received, "source") != "cline" || HuskJson.Text(received, "session_id") != "cline:default") throw new Exception("A named agent harness hook did not deliver and adapt its loopback event.");
                 }
                 if (File.Exists(Path.Combine(route, HuskHook.Discovery))) throw new Exception("Closing the Husk bridge left a live discovery file.");
                 foreach (string source in new[] { "claude", "codex" })
@@ -4814,7 +4843,7 @@ namespace CapriDesktop
                 }
                 using (HuskInput input = new HuskInput("invalid"))
                     if (HuskHook.Run("unknown", input, Path.Combine(route, HuskHook.Discovery)) != 0 || input.Reads != 0) throw new Exception("An unknown hook source did not exit quietly.");
-                checks.Add("PASS cross husk bridge: local authenticated event delivery and Codex adaptation; Off stops acting and removes discovery; no running Capri exits fast with success without reading stdin");
+                checks.Add("PASS cross husk bridge: local authenticated event delivery with Codex and named-harness adaptation; Off stops acting and removes discovery; no running Capri exits fast with success without reading stdin");
             }
             finally
             {
