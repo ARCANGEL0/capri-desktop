@@ -59,6 +59,7 @@ namespace CapriDesktop
         [DataMember] internal int? PopPace;
         [DataMember] internal int MusicApp;
         [DataMember] internal bool Watch;
+        [DataMember] internal bool PossessWindows = true;
         // Lite mode stops her brain on this PC and pauses Watch my screen; LiteWatch remembers whether Watch was on, so Off puts it back.
         [DataMember] internal bool Lite;
         [DataMember] internal bool LiteWatch;
@@ -791,6 +792,10 @@ namespace CapriDesktop
         internal static readonly string[] GlanceStepNames = { "Off", "10 s", "15 s", "30 s", "1 min", "1.5 min", "2 min", "3 min", "5 min", "10 min" };
         private readonly List<MenuItem> gapPicks = new List<MenuItem>();
         private MenuItem watchItem;
+        private MenuItem possessItem;
+        private Possession possession;
+        private double nextPossessAt = -1;
+        private long possessWindow;
         private MenuItem caughtUpItem;
         private double nextGlance = -1;
         private double lastGlance = -1;
@@ -1487,6 +1492,7 @@ namespace CapriDesktop
                 if (Program.Smoke == null) CheckHome(now);
                 if (Program.Smoke == null) CheckLag(now);
                 if (Program.Smoke == null) CheckNudge(now);
+                if (Program.Smoke == null) CheckPossess(now);
                 if (Program.Smoke == null) CheckGlance(now);
                 if (Program.Smoke == null) CheckSleep(now);
             }
@@ -2062,6 +2068,7 @@ namespace CapriDesktop
             int rightmost = area.Right - (int)Math.Ceiling(body.Size * (PerchFar - SitAcross) * DesktopScaling);
             x = Math.Max(area.X + (int)Math.Ceiling(body.Size * (SitAcross - PerchNear) * DesktopScaling), Math.Min(x, rightmost));
             seat = ledge;
+            nextPossessAt = Now + 10 + random.NextDouble() * 14;
             Move(Seated(x, ledge.Y));
             Play(perchGlitch);
             Save();
@@ -2098,6 +2105,65 @@ namespace CapriDesktop
             if (!Perches.Covered(Windows(), seat, Hip.X)) { coveredSince = -1; return; }
             if (coveredSince < 0) coveredSince = now;
             if (now - coveredSince >= 0.7) LoseSeat();
+        }
+
+        private void CheckPossess(double now)
+        {
+            if (possession != null || !Saved.PossessWindows || !(Desk is HyprlandDesk)) return;
+            if (nextPossessAt < 0) { nextPossessAt = now + 12 + random.NextDouble() * 18; return; }
+            if (now < nextPossessAt) return;
+            nextPossessAt = now + 16 + random.NextDouble() * 20;
+            if (!Drowsy || seat == null || seat.Window == 0 || seat.Floor) return;
+            Spot spot = Find(seat.Window);
+            if (spot == null || !spot.Seat) return;
+            List<Spot> spots = Windows();
+            int index = spots.FindIndex(w => w.Window == spot.Window);
+            if (index < 0) return;
+            PixelRect bounds = spot.FullBounds.Width > 0 && spot.FullBounds.Height > 0 ? spot.FullBounds : spot.Bounds;
+            List<PixelRect> covers = new List<PixelRect>();
+            for (int i = 0; i < index; i++)
+            {
+                PixelRect cover = spots[i].FullBounds.Width > 0 && spots[i].FullBounds.Height > 0 ? spots[i].FullBounds : spots[i].Bounds;
+                covers.Add(cover);
+            }
+            Screen screen = Screens.ScreenFromPoint(new PixelPoint(bounds.X, bounds.Y)) ?? Screens.Primary ?? ScreenHere();
+            if (screen == null) return;
+            double entry = Math.Max(0, Math.Min(Hip.X - bounds.X, bounds.Width));
+            body.Opacity = 0;
+            possessWindow = spot.Window;
+            Sfx.Play(Cue.Leave);
+            possession = Possession.Start(screen.Bounds, Desk.Scale > 0 ? Desk.Scale : 1, bounds, covers, entry, delegate { return Desk.Pointer(); }, delegate { Dispatcher.UIThread.Post(EndPossess); });
+            if (possession == null)
+            {
+                possessWindow = 0;
+                body.Opacity = 1;
+            }
+        }
+
+        private void EndPossess()
+        {
+            if (possession == null) return;
+            possession = null;
+            long from = possessWindow;
+            possessWindow = 0;
+            body.Opacity = 1;
+            List<Spot> spots = Windows();
+            Spot other = spots.Find(w => w.Window != from && w.Seat);
+            if (other != null)
+            {
+                PixelRect bounds = other.FullBounds.Width > 0 && other.FullBounds.Height > 0 ? other.FullBounds : other.Bounds;
+                Ledge ledge = new Ledge { Window = other.Window, Bounds = bounds, Left = bounds.X, Right = bounds.Right, Y = bounds.Y };
+                if (!Perches.Covered(spots, ledge, bounds.X + bounds.Width / 2))
+                {
+                    StandUp();
+                    Land(ledge);
+                    Arrive();
+                    return;
+                }
+            }
+            StandUp();
+            Fall();
+            Arrive();
         }
 
         // Asleep sitting up on a window that closes, minimises or gets covered, she sleeps on standing where she is, like on Windows.
@@ -3025,6 +3091,9 @@ namespace CapriDesktop
             watchItem = new MenuItem { Header = "Watch my screen", ToggleType = MenuItemToggleType.CheckBox };
             watchItem.Click += Guarded(delegate { SetWatch(!Saved.Watch); });
             settings.Items.Add(watchItem);
+            possessItem = new MenuItem { Header = "Possess my windows", ToggleType = MenuItemToggleType.CheckBox };
+            possessItem.Click += Guarded(delegate { SetPossess(!Saved.PossessWindows); });
+            settings.Items.Add(possessItem);
             MenuItem gaps = new MenuItem { Header = "Glance every" };
             for (int i = 0; i < GlanceGaps.Length; i++)
             {
@@ -3181,6 +3250,7 @@ namespace CapriDesktop
             loginItem.IsChecked = StartsAtLogin;
             watchItem.IsChecked = Saved.Watch;
             watchItem.IsEnabled = !Saved.Lite;
+            possessItem.IsChecked = Saved.PossessWindows;
             for (int i = 0; i < gapPicks.Count; i++) gapPicks[i].IsChecked = GlanceGaps[i] == GlanceGap;
             caughtUpItem.IsChecked = !Saved.NoCaughtUp;
             quietItem.IsChecked = shushed;
@@ -5221,6 +5291,7 @@ namespace CapriDesktop
         internal int GlanceGap { get { return Saved.GlanceGap > 0 ? Saved.GlanceGap : 120; } }
         internal bool Glancing { get { return glancing; } }
         internal bool WatchShown { get { return watchItem.IsChecked; } }
+        internal bool PossessShown { get { return possessItem != null && possessItem.IsChecked; } }
         internal string GapShown
         {
             get
@@ -5255,6 +5326,19 @@ namespace CapriDesktop
             Sync();
             string blind = on ? Unseeing() : null;
             if (say && blind != null) Talk.Answer("(watch my screen)", blind);
+        }
+
+        internal void SetPossess(bool on)
+        {
+            Saved.PossessWindows = on;
+            if (!on)
+            {
+                possession?.Stop();
+                possession = null;
+                nextPossessAt = -1;
+            }
+            Save();
+            Sync();
         }
 
         internal void SetGlanceGap(int seconds)
