@@ -378,6 +378,11 @@ namespace CapriDesktop
 
         internal void StartFirstRun(bool isFresh)
         {
+            if (Program.Smoke == null)
+            {
+                if (Saved.FirstRunStep != 0) { Saved.FirstRunStep = 0; Save(); }
+                return;
+            }
             if (!WantsFirstRun(isFresh, Saved.FirstRunStep) || firstRun != null) return;
             if (isFresh && Saved.FirstRunStep == 0) { Saved.FirstRunStep = FirstRunCard.Wake; Save(); }
             firstRun = new FirstRunCard(this, Saved.FirstRunStep);
