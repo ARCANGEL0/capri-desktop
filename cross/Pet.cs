@@ -794,8 +794,10 @@ namespace CapriDesktop
         private MenuItem watchItem;
         private MenuItem possessItem;
         private Possession possession;
+        private LightningTrail lightning;
         private double nextPossessAt = -1;
         private long possessWindow;
+        private double possessEntry;
         private MenuItem caughtUpItem;
         private double nextGlance = -1;
         private double lastGlance = -1;
@@ -2107,9 +2109,21 @@ namespace CapriDesktop
             if (now - coveredSince >= 0.7) LoseSeat();
         }
 
+        private static PixelRect BoundsOf(Spot spot)
+        {
+            return spot.FullBounds.Width > 0 && spot.FullBounds.Height > 0 ? spot.FullBounds : spot.Bounds;
+        }
+
+        private static List<PixelRect> CoversBefore(List<Spot> spots, int count)
+        {
+            List<PixelRect> covers = new List<PixelRect>();
+            for (int i = 0; i < count; i++) covers.Add(BoundsOf(spots[i]));
+            return covers;
+        }
+
         private void CheckPossess(double now)
         {
-            if (possession != null || !Saved.PossessWindows || !(Desk is HyprlandDesk)) return;
+            if (possession != null || lightning != null || !Saved.PossessWindows || !(Desk is HyprlandDesk)) return;
             if (nextPossessAt < 0) { nextPossessAt = now + 12 + random.NextDouble() * 18; return; }
             if (now < nextPossessAt) return;
             nextPossessAt = now + 16 + random.NextDouble() * 20;
@@ -2119,21 +2133,53 @@ namespace CapriDesktop
             List<Spot> spots = Windows();
             int index = spots.FindIndex(w => w.Window == spot.Window);
             if (index < 0) return;
-            PixelRect bounds = spot.FullBounds.Width > 0 && spot.FullBounds.Height > 0 ? spot.FullBounds : spot.Bounds;
-            List<PixelRect> covers = new List<PixelRect>();
-            for (int i = 0; i < index; i++)
-            {
-                PixelRect cover = spots[i].FullBounds.Width > 0 && spots[i].FullBounds.Height > 0 ? spots[i].FullBounds : spots[i].Bounds;
-                covers.Add(cover);
-            }
+            PixelRect bounds = BoundsOf(spot);
+            List<PixelRect> covers = CoversBefore(spots, index);
             Screen screen = Screens.ScreenFromPoint(new PixelPoint(bounds.X, bounds.Y)) ?? Screens.Primary ?? ScreenHere();
             if (screen == null) return;
+            double scale = Desk.Scale > 0 ? Desk.Scale : 1;
             double entry = Math.Max(0, Math.Min(Hip.X - bounds.X, bounds.Width));
-            body.Opacity = 0;
+            PixelPoint from = Head;
+            PixelPoint into = new PixelPoint(Hip.X, bounds.Y + Px(40));
+            possessEntry = entry;
             possessWindow = spot.Window;
+            bool[] started = { false };
+            Action begin = delegate
+            {
+                if (started[0]) return;
+                started[0] = true;
+                if (!Saved.PossessWindows || possessWindow != spot.Window)
+                {
+                    body.Opacity = 1;
+                    possessWindow = 0;
+                    return;
+                }
+                Spot current = Find(spot.Window);
+                if (current == null || !current.Seat)
+                {
+                    body.Opacity = 1;
+                    possessWindow = 0;
+                    return;
+                }
+                possession = Possession.Start(screen.Bounds, scale, BoundsOf(current), covers, entry, delegate { return Desk.Pointer(); }, delegate { Dispatcher.UIThread.Post(EndPossess); });
+                if (possession == null)
+                {
+                    possessWindow = 0;
+                    body.Opacity = 1;
+                }
+            };
+            body.Opacity = 0;
             Sfx.Play(Cue.Leave);
-            possession = Possession.Start(screen.Bounds, Desk.Scale > 0 ? Desk.Scale : 1, bounds, covers, entry, delegate { return Desk.Pointer(); }, delegate { Dispatcher.UIThread.Post(EndPossess); });
-            if (possession == null)
+            lightning = LightningTrail.Start(screen.Bounds, scale, from, into, covers, begin, delegate
+            {
+                lightning = null;
+                if (!started[0])
+                {
+                    possessWindow = 0;
+                    body.Opacity = 1;
+                }
+            });
+            if (lightning == null)
             {
                 possessWindow = 0;
                 body.Opacity = 1;
@@ -2146,24 +2192,58 @@ namespace CapriDesktop
             possession = null;
             long from = possessWindow;
             possessWindow = 0;
-            body.Opacity = 1;
+            double scale = Desk.Scale > 0 ? Desk.Scale : 1;
             List<Spot> spots = Windows();
+            int fromIndex = spots.FindIndex(w => w.Window == from);
+            Spot source = fromIndex >= 0 ? spots[fromIndex] : null;
+            PixelRect sourceBounds = source == null ? new PixelRect() : BoundsOf(source);
+            Ledge destination = null;
+            int destinationX = 0;
             Spot other = spots.Find(w => w.Window != from && w.Seat);
             if (other != null)
             {
-                PixelRect bounds = other.FullBounds.Width > 0 && other.FullBounds.Height > 0 ? other.FullBounds : other.Bounds;
+                PixelRect bounds = BoundsOf(other);
                 Ledge ledge = new Ledge { Window = other.Window, Bounds = bounds, Left = bounds.X, Right = bounds.Right, Y = bounds.Y };
-                if (!Perches.Covered(spots, ledge, bounds.X + bounds.Width / 2))
+                destinationX = bounds.X + bounds.Width / 2;
+                if (!Perches.Covered(spots, ledge, destinationX))
                 {
-                    StandUp();
-                    Land(ledge);
-                    Arrive();
-                    return;
+                    Move(Seated(destinationX, bounds.Y));
+                    destination = ledge;
                 }
             }
-            StandUp();
-            Fall();
-            Arrive();
+            if (destination == null && source != null && source.Seat && sourceBounds.Width > 0)
+            {
+                double jitter = (random.NextDouble() * 2 - 1) * Math.Min(60, sourceBounds.Width * 0.08);
+                int far = sourceBounds.X + sourceBounds.Width - (int)Math.Round(possessEntry + jitter);
+                destinationX = Math.Max(sourceBounds.X + Px(8), Math.Min(far, sourceBounds.Right - Px(8)));
+                Ledge ledge = new Ledge { Window = from, Bounds = sourceBounds, Left = sourceBounds.X, Right = sourceBounds.Right, Y = sourceBounds.Y };
+                if (!Perches.Covered(spots, ledge, destinationX))
+                {
+                    Move(Seated(destinationX, sourceBounds.Y));
+                    destination = ledge;
+                }
+            }
+            int destinationIndex = destination == null ? -1 : spots.FindIndex(w => w.Window == destination.Window);
+            List<PixelRect> covers = new List<PixelRect>();
+            for (int i = 0; i < Math.Max(fromIndex, destinationIndex); i++)
+            {
+                if (i == fromIndex || i == destinationIndex) continue;
+                covers.Add(BoundsOf(spots[i]));
+            }
+            PixelPoint face = sourceBounds.Width > 0 && sourceBounds.Height > 0
+                ? new PixelPoint(sourceBounds.X + sourceBounds.Width / 2, sourceBounds.Y + (int)Math.Round(sourceBounds.Height * 0.46))
+                : Head;
+            PixelPoint head = Head;
+            Action land = delegate
+            {
+                body.Opacity = 1;
+                if (destination == null) { StandUp(); Fall(); }
+                else Land(destination);
+                Arrive();
+            };
+            Screen screen = Screens.ScreenFromPoint(new PixelPoint(face.X, face.Y)) ?? Screens.Primary ?? ScreenHere();
+            if (screen != null) lightning = LightningTrail.Start(screen.Bounds, scale, face, head, covers, null, delegate { lightning = null; Program.Guard(land); });
+            if (lightning == null) Program.Guard(land);
         }
 
         // Asleep sitting up on a window that closes, minimises or gets covered, she sleeps on standing where she is, like on Windows.
@@ -5335,6 +5415,8 @@ namespace CapriDesktop
             {
                 possession?.Stop();
                 possession = null;
+                lightning?.Stop();
+                lightning = null;
                 nextPossessAt = -1;
             }
             Save();
