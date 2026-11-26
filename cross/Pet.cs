@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
@@ -907,6 +908,7 @@ namespace CapriDesktop
         private double frontSampleAt;
         private int asking;
         private Smoke smoke;
+        private double introDelayMs;
         private CancellationTokenSource listening;
         private readonly HearingLine hearing = new HearingLine();
         private CancellationTokenSource hearingTap;
@@ -1181,7 +1183,7 @@ namespace CapriDesktop
                     StartNews(!fresh);
                     if (Saved.HuskMode != 0) SetHusk(Saved.HuskMode, true);
                     int ticket = asking;
-                    DispatcherTimer.RunOnce(() => Greet(ticket, DateTime.Now.Hour), TimeSpan.FromMilliseconds(1800));
+                    DispatcherTimer.RunOnce(() => Greet(ticket, DateTime.Now.Hour), TimeSpan.FromMilliseconds(1800 + introDelayMs));
                     StartFirstRun(fresh);
                     if (Program.ConnectChatGPT) { OpenMainframe(); UsePlan(); }
                 }
@@ -1318,6 +1320,8 @@ namespace CapriDesktop
         private PixelRect WorkAt(PixelPoint point)
         {
             if (MoveArea != null) return MoveArea.Value;
+            PixelRect? native = Desk.WorkAt(point);
+            if (native.HasValue && native.Value.Width > 0 && native.Value.Height > 0) return native.Value;
             Screen screen = Screens.ScreenFromPoint(point) ?? ScreenHere();
             return screen == null ? new PixelRect(0, 0, 1920, 1080) : X11Safety.Work(screen);
         }
@@ -1335,7 +1339,22 @@ namespace CapriDesktop
                 return;
             }
             PixelRect area = X11Safety.Work(screen);
+            double scale = Desk.Scale > 0 ? Desk.Scale : 1;
+            Point to = new Point(
+                (area.X + (area.Width - Px(body.Size)) / 2 + Px(body.Size / 2.0)) / scale,
+                (area.Y + (area.Height - Px(body.Size)) / 2 + Px(body.Size * 0.35)) / scale);
             Move(new PixelPoint(area.X + (area.Width - Px(body.Size)) / 2, area.Y + (area.Height - Px(body.Size)) / 2));
+            if (!Saved.NoIntro && Program.Smoke == null && StartupIntro.Start(screen.Bounds, scale, to, body.Size * 0.25, delegate
+            {
+                body.Opacity = 1;
+                Arrive();
+            }))
+            {
+                introDelayMs = 4300;
+                body.Opacity = 0;
+                return;
+            }
+            introDelayMs = 0;
             Arrive();
         }
 
@@ -1975,12 +1994,15 @@ namespace CapriDesktop
         {
             List<PixelRect> floors = new List<PixelRect>();
             Desk.Screens.Clear();
-            foreach (Screen screen in Screens.All)
+            foreach (Screen screen in Screens.All) Desk.Screens.Add(screen.Bounds);
+            if (MoveArea != null) floors.Add(MoveArea.Value);
+            else
             {
-                floors.Add(X11Safety.Work(screen));
-                Desk.Screens.Add(screen.Bounds);
+                foreach (PixelRect area in Desk.WorkAreas ?? Enumerable.Empty<PixelRect>())
+                    if (area.Width > 0 && area.Height > 0) floors.Add(area);
+                if (floors.Count == 0)
+                    foreach (Screen screen in Screens.All) floors.Add(X11Safety.Work(screen));
             }
-            if (MoveArea != null) { floors.Clear(); floors.Add(MoveArea.Value); }
             return Perches.Find(Windows(), floors);
         }
 

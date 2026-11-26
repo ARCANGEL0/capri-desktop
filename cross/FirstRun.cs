@@ -434,8 +434,7 @@ namespace CapriDesktop
         {
             Saved.FirstRunStep = 0;
             Save();
-            if (met) meetAt = -1;
-            else meetAt = Now + 4;
+            meetAt = -1;
             if (job != null)
             {
                 if (FirstRunBrainReady) SendFirstJob(job);
