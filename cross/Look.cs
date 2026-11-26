@@ -308,7 +308,7 @@ namespace CapriDesktop
             if (!NativeSurface.TryMove(window, position, target, sequence, sourceAt, replySize)) window.Position = position;
         }
 
-        internal static void Overlay(Window window, string title)
+        internal static void Overlay(Window window, string title, bool acceptsInput = true)
         {
             AboveGames(window);
             window.Title = title;
@@ -321,7 +321,7 @@ namespace CapriDesktop
             window.ShowActivated = false;
             window.WindowStartupLocation = WindowStartupLocation.Manual;
             NativeSurface.Register(window, window is Typer ? NativeSurfaceRole.Composer : NativeSurfaceRole.Passive,
-                acceptsInput: window is not HerCursor && window is not ControlGlow);
+                acceptsInput: acceptsInput && window is not HerCursor && window is not ControlGlow);
         }
 
         // Linux forgets a window is on top once it hides, and setting Topmost to true again does nothing when it already is,

@@ -1587,10 +1587,13 @@ namespace CapriDesktop
             }
             if (step == 10)
             {
-                if (pet.Seat != null) return false;
+                if (pet.Falling || pet.Seat == null) return false;
+                Ledge ledge = pet.Seat;
+                if (!ledge.Floor || pet.Hip.Y != ledge.Y) throw new Exception("Her window hid but she stayed on another ledge instead of falling to the bottom edge.");
                 double waited = now - hideAt;
-                if (waited > 1.5) throw new Exception("She took " + waited.ToString("0.00") + " s to stand up after her window hid.");
-                checks.Add("PASS window gone: when her window hides, she stands up after " + waited.ToString("0.0") + " s");
+                if (waited > 2.5) throw new Exception("She took " + waited.ToString("0.00") + " s to fall to the bottom edge after her window hid.");
+                if (Math.Abs(ledge.Y - Work().Bottom) > Px(8)) throw new Exception("Her window hid but she didn't land on the bottom edge: seat " + ledge.Y + ", bottom " + Work().Bottom + ".");
+                checks.Add("PASS window gone: when her window disappears, she falls to the bottom screen edge after " + waited.ToString("0.0") + " s");
                 Send(shelf, "show");
                 return true;
             }

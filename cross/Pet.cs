@@ -34,7 +34,7 @@ namespace CapriDesktop
         [DataMember] internal int Replies;
         [DataMember] internal int FirstRunStep;
         [DataMember] internal int Recall;
-        [DataMember] internal int Wander;
+        [DataMember] internal int Wander = 2;
         [DataMember] internal bool NoDance;
         [DataMember] internal int? Sounds;
         [DataMember] internal bool NoChimes;
@@ -665,6 +665,7 @@ namespace CapriDesktop
         private int petWaits;
         private readonly Body body = new Body();
         private readonly List<MenuItem> wanderPicks = new List<MenuItem>();
+        private MenuItem roamItem;
         private readonly List<MenuItem> languagePicks = new List<MenuItem>();
         private readonly List<MenuItem> answerPicks = new List<MenuItem>();
         private readonly List<MenuItem> replyPicks = new List<MenuItem>();
@@ -1455,6 +1456,7 @@ namespace CapriDesktop
             CheckStyle();
             CheckSelfTools();
             if (Program.Smoke == null && !CheckReminders() && !CheckWeather()) CheckMail();
+            if (Program.Smoke == null) TickAutonomy(now);
             if (presence != null && now >= nextStatus) { nextStatus = now + 1; presence.Show(Saved.NoDiscord ? null : Doing); }
             if (Program.Smoke == null && now >= nextUpdate) { nextUpdate = now + 6 * 3600; CheckUpdate(); }
             ShowUnreadableNotice();
@@ -2019,7 +2021,7 @@ namespace CapriDesktop
             return Perches.Below(ledges, hip, Px(Math.Max(32, body.Size * 0.45)), Px(Math.Max(160, body.Size)), Px(24), Headroom, ScreenAt);
         }
 
-        internal void Fall()
+        internal void Fall(bool floorOnly = false)
         {
             if (MoveStuck) { StayPut(); return; }
             ClearMoves();
@@ -2027,6 +2029,11 @@ namespace CapriDesktop
             seat = null;
             hanging = false;
             fallTo = null;
+            if (floorOnly)
+            {
+                List<Ledge> floors = Ledges().FindAll(ledge => ledge.Floor);
+                fallTo = Perches.Below(floors, Hip, 0, int.MaxValue, 0, Headroom, ScreenAt);
+            }
             falling = true;
             fallSpeed = 0;
             fallStep = Now;
@@ -2084,7 +2091,8 @@ namespace CapriDesktop
             if (spot == null || !spot.Seat)
             {
                 if (seatLost < 0) seatLost = now;
-                if (!Alive(seat.Window) || now - seatLost >= 0.3) LoseSeat();
+                bool vanished = !Alive(seat.Window) || spot == null;
+                if (vanished || now - seatLost >= 0.3) LoseSeat(vanished);
                 return;
             }
             seatLost = -1;
@@ -2246,9 +2254,9 @@ namespace CapriDesktop
             if (lightning == null) Program.Guard(land);
         }
 
-        // Asleep sitting up on a window that closes, minimises or gets covered, she sleeps on standing where she is, like on Windows.
-        private void LoseSeat()
+        private void LoseSeat(bool vanished = false)
         {
+            if (vanished) { StandUp(); Fall(true); return; }
             bool sat = clip == perchSleep;
             bool moved = lying || walking;
             StandUp();
@@ -3270,9 +3278,15 @@ namespace CapriDesktop
             move.Items.Add(screenItem);
             move.Items.Add(musicItem);
             move.Items.Add(danceItem);
-            MenuItem wander = new MenuItem { Header = "Wander" };
-            wander.Click += Guarded(delegate { SetWander(Saved.Wander == 0 ? 2 : 0); });
-            move.Items.Add(wander);
+            roamItem = new MenuItem { Header = "Wander", ToggleType = MenuItemToggleType.CheckBox };
+            roamItem.Click += Guarded(delegate { SetWander(Saved.Wander == 0 ? 2 : 0); });
+            move.Items.Add(roamItem);
+            MenuItem roamNow = new MenuItem { Header = "Roam now" };
+            roamNow.Click += Guarded(delegate { RoamNow(); });
+            move.Items.Add(roamNow);
+            MenuItem around = new MenuItem { Header = "She shows you around" };
+            around.Click += Guarded(delegate { ShowAround(null); });
+            move.Items.Add(around);
             MenuItem title = new MenuItem { Header = "CAPRI / v" + System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString(), IsEnabled = false, Foreground = MainframeTheme.Rose };
             MenuItem frame = Tipped(new MenuItem { Header = "Open Mainframe" }, "Her settings and controls");
             frame.Click += Guarded(delegate { OpenMainframe(); });
@@ -3308,6 +3322,7 @@ namespace CapriDesktop
         {
             if (danceItem == null) return;
             for (int i = 0; i < wanderPicks.Count; i++) wanderPicks[i].IsChecked = i == Saved.Wander;
+            if (roamItem != null) roamItem.IsChecked = Saved.Wander > 0;
             danceItem.IsChecked = dancing;
             musicItem.IsChecked = !Saved.NoDance;
             introItem.IsChecked = !Saved.NoIntro;
@@ -3509,7 +3524,7 @@ namespace CapriDesktop
         internal string SitChoice { get { return seat != null && seat.Free ? "Stand up" : "Sit here"; } }
         internal string NapChoice { get { return napAsked || Asleep ? "Wake up" : "Go to sleep"; } }
 
-        internal int SleepAfter { get { return Saved.SleepAfter ?? 120; } }
+        internal int SleepAfter { get { return Saved.SleepAfter ?? 600; } }
 
         internal string SleepPicked
         {
