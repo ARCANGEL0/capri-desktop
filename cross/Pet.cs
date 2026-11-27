@@ -60,6 +60,7 @@ namespace CapriDesktop
         [DataMember] internal int MusicApp;
         [DataMember] internal bool Watch;
         [DataMember] internal bool PossessWindows = true;
+        [DataMember] internal bool CapriInteractive = true;
         // Lite mode stops her brain on this PC and pauses Watch my screen; LiteWatch remembers whether Watch was on, so Off puts it back.
         [DataMember] internal bool Lite;
         [DataMember] internal bool LiteWatch;
@@ -771,6 +772,12 @@ namespace CapriDesktop
         // full-screen window, like on Windows (Zenni's idea).
         internal const double LagGap = 1800;
         internal static readonly string[] LagLines = { "Your CPU's cooking, choom. Careful, I might go cyberpsycho.", "Everything's lagging. One more tab and I go full cyberpsycho.", "[SIGNAL CORRUPTED] ...this lag is making me cyberpsycho. Close something." };
+        internal const string InteractiveHeard = "(capri interactive)";
+        internal static readonly string[] InteractiveChatLines = { "I've got the window. Everything looks better from up here.", "Hold still. I'm going to sit on this one.", "What's so interesting on here? I'm looking.", "I like this spot. You'll have to prize me off.", "I'm watching. You're welcome.", "Don't mind me. I'm just taking over the view." };
+        internal static readonly string[] InteractiveBrowserLines = { "Tabs, tabs, tabs. Pick one already.", "A whole page. Very brave.", "Something's loading. I'll wait.", "I could read all of that. Given time." };
+        internal static readonly string[] InteractiveCodeLines = { "More code? I'll sit on the compile button.", "That's a lot of brackets. Cute.", "I could fix that. Probably.", "Careful. That window bites back." };
+        internal static readonly string[] InteractiveClaudeLines = { "Claude again? I'm right here, choom.", "Oh, Claude gets all your attention now. Rude.", "Fine. Chat with Claude. I'll sit on this window." };
+        internal static readonly string[] InteractiveCodexLines = { "Codex again? Am I chopped liver?", "Codex can have your attention. I've got a windowsill.", "I can code too, you know. Just saying." };
         private long lagIdle, lagTotal;
         private int lagHot;
         private double lagAt = -LagGap, lagSaid = -LagGap;
@@ -796,6 +803,7 @@ namespace CapriDesktop
         private readonly List<MenuItem> gapPicks = new List<MenuItem>();
         private MenuItem watchItem;
         private MenuItem possessItem;
+        private MenuItem interactiveItem;
         private Possession possession;
         private LightningTrail lightning;
         private double nextPossessAt = -1;
@@ -3185,6 +3193,8 @@ namespace CapriDesktop
             possessItem = new MenuItem { Header = "Possess my windows", ToggleType = MenuItemToggleType.CheckBox };
             possessItem.Click += Guarded(delegate { SetPossess(!Saved.PossessWindows); });
             settings.Items.Add(possessItem);
+            interactiveItem = new MenuItem { Header = "CAPRI INTERACTIVE", ToggleType = MenuItemToggleType.CheckBox };
+            interactiveItem.Click += Guarded(delegate { SetInteractive(!Saved.CapriInteractive); });
             MenuItem gaps = new MenuItem { Header = "Glance every" };
             for (int i = 0; i < GlanceGaps.Length; i++)
             {
@@ -3306,7 +3316,7 @@ namespace CapriDesktop
             Tipped(screenItem, "Send her to your other screen");
             Tipped(musicItem, "Dance when music plays");
             Tipped(danceItem, "Dance now, or stop");
-            Tipped(wander, "Let her walk around your screen, or stay put");
+            Tipped(roamItem, "Let her walk around your screen, or stay put");
             menu.Items.Add(title);
             menu.Items.Add(new Separator());
             menu.Items.Add(frame);
@@ -3314,6 +3324,7 @@ namespace CapriDesktop
             menu.Items.Add(sizes);
             menu.Items.Add(hideItem);
             menu.Items.Add(things);
+            menu.Items.Add(interactiveItem);
             menu.Items.Add(help);
             menu.Items.Add(new Separator());
             menu.Items.Add(quit);
@@ -3349,6 +3360,7 @@ namespace CapriDesktop
             watchItem.IsChecked = Saved.Watch;
             watchItem.IsEnabled = !Saved.Lite;
             possessItem.IsChecked = Saved.PossessWindows;
+            interactiveItem.IsChecked = Saved.CapriInteractive;
             for (int i = 0; i < gapPicks.Count; i++) gapPicks[i].IsChecked = GlanceGaps[i] == GlanceGap;
             caughtUpItem.IsChecked = !Saved.NoCaughtUp;
             quietItem.IsChecked = shushed;
@@ -4261,8 +4273,8 @@ namespace CapriDesktop
             Said.Ask = delegate(string system, string user) { return SaidReply(user, Brain.SmallJob(system, user, 3000)); };
             Said.Ready = delegate { return Program.Smoke == null && Brain.Model != null; };
             Said.Reload();
-            Said.Know(CapriDesktop.Brain.Greetings, PetLines, Sulks.PatPeaceLines, PopLines, NudgeLines, NoticedLines, SnubbedLines, HomeGameLines, HomeSongLines, LagLines);
-            Said.Labels("startup", "pets you", "check-in", "pops in", "wants attention", "you noticed", "ignored", "Cyberpunk 2077", "Night City song", "CPU near 100%", "watch my screen");
+            Said.Know(CapriDesktop.Brain.Greetings, PetLines, Sulks.PatPeaceLines, PopLines, NudgeLines, NoticedLines, SnubbedLines, HomeGameLines, HomeSongLines, LagLines, InteractiveChatLines, InteractiveBrowserLines, InteractiveCodeLines, InteractiveClaudeLines, InteractiveCodexLines);
+            Said.Labels("startup", "pets you", "check-in", "pops in", "wants attention", "you noticed", "ignored", "Cyberpunk 2077", "Night City song", "CPU near 100%", "watch my screen", "capri interactive");
         }
 
         // Her brain's numbered reply, cleaned before Said keeps it: a blank row would be saved as the whole line it
@@ -5437,6 +5449,14 @@ namespace CapriDesktop
                 lightning = null;
                 nextPossessAt = -1;
             }
+            Save();
+            Sync();
+        }
+
+        internal void SetInteractive(bool on)
+        {
+            Saved.CapriInteractive = on;
+            nextInteractiveAt = -1;
             Save();
             Sync();
         }
@@ -7809,6 +7829,7 @@ namespace CapriDesktop
             [DataMember] internal bool LiteWatch;
             [DataMember] internal bool RemoteOn;
             [DataMember] internal string RemoteHost;
+            [DataMember] internal bool? CapriInteractive;
         }
 
         private static ProviderModelPick[] RecoveredProviderModels(Settings saved, ProviderModelPick[] remembered, string folder)
@@ -7845,6 +7866,7 @@ namespace CapriDesktop
             }
             if (saved != null && newer != null)
             {
+                if (newer.CapriInteractive != null) saved.CapriInteractive = newer.CapriInteractive.Value;
                 if (saved.BrainProvider == null) saved.BrainProvider = newer.BrainProvider;
                 if (saved.ProviderModels == null) saved.ProviderModels = RecoveredProviderModels(saved, newer.ProviderModels, folder);
                 if (saved.ProviderEndpoints == null) saved.ProviderEndpoints = newer.ProviderEndpoints;
@@ -7900,7 +7922,7 @@ namespace CapriDesktop
         {
             return new NewSettings { NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
                 MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,
-                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost };
+                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, CapriInteractive = saved.CapriInteractive };
         }
 
         internal static string ProviderKind(Settings saved, string inferred)
@@ -8596,7 +8618,7 @@ namespace CapriDesktop
         private readonly Queue<HuskAct> huskLines = new Queue<HuskAct>();
         private string huskMood;
         private double huskMoodAt = -10;
-        internal const string HuskHelp = "Code/Husk Mode works on Windows, Mac and Linux. Mainframe > Settings > Advanced Settings > BRAIN > Code/Husk Mode picks Off, Claude Code, Codex, OpenCode or All. Any other named agent harness can send events to her listener and is watched under Claude Code or All. Both, picked before OpenCode was added, stays Claude Code + Codex until another choice. It installs only Capri's hooks, or for OpenCode her own plugin file, and backs up settings first. Restart the coding app after picking a mode, and trust her hooks in Codex when it asks. She watches prompts, tools, failures, approvals, completion, subagents and compacting. Tool captions are silent and at least four seconds apart. Approvals get her attention and voice when it is on; answer in the coding app. On Mac and Linux she shows a short completion answer and a subagent count in her bubble. With a cloud brain, observed actions go to that brain when you ask about them, with keys and tokens removed first. Off stops the listener and removes only her hooks. She never approves or controls the coding assistant. Use these facts only when asked about Code/Husk Mode.";
+        internal const string HuskHelp = "Code/Husk Mode works on Windows, Mac and Linux. Mainframe > Settings > Advanced Settings > BRAIN > Code/Husk Mode picks Off, Claude Code, Codex, OpenCode, Ghost or All. Any other named agent harness can send events to her listener and is watched under Claude Code or All. Both, picked before OpenCode was added, stays Claude Code + Codex until another choice. It installs only Capri's hooks, or for OpenCode her own plugin file, and backs up settings first. Restart Claude Code; restart Codex and trust her hooks when it asks; restart OpenCode; restart Ghost. She watches prompts, tools, failures, approvals, completion, subagents and compacting. Tool captions are silent and at least four seconds apart. Approvals get her attention and voice when it is on; answer in the coding app. On Mac and Linux she shows a short completion answer and a subagent count in her bubble. With a cloud brain, observed actions go to that brain when you ask about them, with keys and tokens removed first. Off stops the listener and removes only her hooks. She never approves or controls the coding assistant. Use these facts only when asked about Code/Husk Mode.";
         internal Action<Action> HuskQueue = delegate(Action action) { ThreadPool.QueueUserWorkItem(delegate { action(); }); };
         internal Func<string> HuskExe = HuskHooks.Executable;
         internal Action<string, bool> HuskSaid;

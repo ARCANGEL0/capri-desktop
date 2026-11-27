@@ -670,7 +670,8 @@ namespace CapriDesktop
             Slider("Mainframe colours", MainframeTheme.LookNames, 380, 194, () => MainframeTheme.ClampLook(pet.Saved.MainframeColours), pet.SetMainframeColours);
             Toggle("Head pats", 380, 222, () => pet.HeadPats, pet.SetHeadPats);
             Toggle("Legacy stand", 380, 250, () => pet.LegacyStand, pet.SetLegacyStand);
-            Section("WATCH", 380, 292);
+            Toggle("CAPRI INTERACTIVE", 380, 272, () => pet.Saved.CapriInteractive, pet.SetInteractive);
+            Section("WATCH", 380, 298);
             Toggle("Remember what she sees", 380, 344, () => !pet.Saved.NoCaughtUp, pet.SetCaughtUp).Switch = 68;
             Slider("Every", Pet.GlanceStepNames, 380, 372, () => pet.Saved.Watch ? 1 + Nearest(Pet.GlanceGaps, pet.GlanceGap) : 0, i => pet.SetWatchEvery(i == 0 ? 0 : Pet.GlanceGaps[i - 1]));
             Section("BRAIN", 380, 442);

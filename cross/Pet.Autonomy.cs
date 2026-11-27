@@ -40,6 +40,7 @@ namespace CapriDesktop
             CheckPeek(now);
             CheckGuide(now);
             CheckRoam(now);
+            TickInteractive(now);
         }
 
         private AmbientFx EnsureAmbient()
