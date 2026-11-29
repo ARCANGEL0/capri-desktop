@@ -226,6 +226,7 @@ namespace CapriDesktop
             fresh.PushMods = old.PushMods; fresh.PushVk = old.PushVk;
             fresh.GameMods = old.GameMods; fresh.GameVk = old.GameVk; fresh.GameSpots = old.GameSpots;
             fresh.FrameMods = old.FrameMods; fresh.FrameVk = old.FrameVk;
+            fresh.ScanMods = old.ScanMods; fresh.ScanVk = old.ScanVk;
             // Her Remote phones stay paired, with Remote itself off.
             fresh.Remote = old.Remote == null ? null : new RemoteSettings { Host = old.Remote.Host, Sealed = old.Remote.Sealed };
             try { using (FileStream stream = File.Create(settings)) new DataContractJsonSerializer(typeof(Preferences)).WriteObject(stream, fresh); }
@@ -1316,6 +1317,8 @@ namespace CapriDesktop
             GameVk = 0x47;
             FrameMods = 3;
             FrameVk = 0x4D;
+            ScanMods = CapriDesktop.Scanner.ScanMods;
+            ScanVk = CapriDesktop.Scanner.ScanVk;
             WanderPace = 1;
             PopPace = 1;
             PerchFps = 30;
@@ -3163,7 +3166,7 @@ namespace CapriDesktop
             Speaker.Missing = delegate(string id) { Post(delegate { SpeakerGone(id); }); };
             CallApps.Choose(preferences.CallApp, preferences.CallAppName);
             Neon.Repaint(preferences.MainframeColours, typer);
-            foreach (Form form in new Form[] { this, pill, box, taskPanel, player, gifCard }) form.HandleCreated += delegate { PassThrough(); };
+            foreach (Form form in new Form[] { this, pill, box, taskPanel, player }) form.HandleCreated += delegate { PassThrough(); };
             PassThrough();
             qwen.CpuOnly = preferences.HdCpu;
             bool careNew = !preferences.CareWritten;
@@ -3798,7 +3801,7 @@ namespace CapriDesktop
             int interval = FrameInterval(now);
             if (frames.Interval != interval) frames.Interval = interval;
             if (outro != null && now >= outroAt) { Action next = outro; outro = null; next(); }
-            if ((docked || hidden) && gifCard.Showing) gifCard.Stop();
+            if ((docked || hidden) && box.HasGif) DropGif();
             if (HoloShowing && !docked) { UpdateTalk(now); return; }
             if (docked) { DockTick(now); if (iconRampage != null) frames.Start(); return; }
             if (hidden) { if (iconRampage != null) ClearIcons(); frames.Stop(); return; }
@@ -3809,8 +3812,7 @@ namespace CapriDesktop
             if (!riding && !dragging && !walking && !falling && outro == null && clip != arrive && clip != leave) Face();
             if (!Steady(now)) RenderFrame();
             else UpdateTalk(now);
-            UpdateGif(now);
-            if (!exploring && !riding && !dragging && !walking && !falling && !Sulking && outro == null && !preferences.Motion && clip == idle && speech == null && talkState == TalkState.Off && iconRampage == null && !gifCard.Showing) frames.Stop();
+            if (!exploring && !riding && !dragging && !walking && !falling && !Sulking && outro == null && !preferences.Motion && clip == idle && speech == null && talkState == TalkState.Off && iconRampage == null && !box.HasGif) frames.Stop();
         }
 
         // Over a game her quiet body follows its art and her docked mouth follows speech. Otherwise she keeps 33 ms or her
@@ -3874,7 +3876,7 @@ namespace CapriDesktop
         private bool SittingStill { get { return seat != null && !riding && !dragging && !walking && !falling && outro == null; } }
 
         // Nothing else about her moves: no words, bubble, typing box or music notes. Her pill only redraws when it changes.
-        private bool Quiet(double now) { return speech == null && talkState == TalkState.Off && !box.Visible && !typer.Visible && !gifCard.Showing && !LiveNotes(now); }
+        private bool Quiet(double now) { return speech == null && talkState == TalkState.Off && !box.Visible && !typer.Visible && !box.HasGif && !LiveNotes(now); }
 
         private bool LiveNotes(double now)
         {
@@ -8933,6 +8935,7 @@ namespace CapriDesktop
             if (!Bindable(value.QuietMods, value.QuietVk)) { value.QuietMods = 3; value.QuietVk = 0x50; }
             if (!PushBindable(value.PushMods, value.PushVk)) { value.PushMods = 0; value.PushVk = 0; }
             if (!Bindable(value.GameMods, value.GameVk)) { value.GameMods = 3; value.GameVk = 0x47; }
+            if (!Bindable(value.ScanMods, value.ScanVk) || ByMouse(value.ScanVk) || ScanKeyId(value.ScanMods, value.ScanVk) >= 0) { value.ScanMods = Scanner.ScanMods; value.ScanVk = Scanner.ScanVk; }
             Unclash(value);
             UnclashFrame(value);
         }
@@ -8973,6 +8976,7 @@ namespace CapriDesktop
 
         internal string SetHotkey(int slot, int mods, int vk)
         {
+            if (slot == ScanSlot) return SetScanKey(mods, vk);
             string scanning = ScanKeyTaken(mods, vk);
             if (scanning != null) return scanning;
             if (slot == PushSlot) return SetPushKey(mods, vk);
@@ -10936,7 +10940,7 @@ namespace CapriDesktop
         private void ApplyHidden(bool value)
         {
             if (quitting) return;
-            if (value) { StopExplore(); if (iconRampage != null) ClearIcons(); gifCard.Stop(); }
+            if (value) { StopExplore(); if (iconRampage != null) ClearIcons(); DropGif(); }
             if (docked && !value) { dockHid = true; gaming.Off(); }
             if (value) WakeRest(true);
             outro = null;
@@ -12781,10 +12785,10 @@ namespace CapriDesktop
         // Over a game that's hidden its cursor to aim they all do, her clip popup and call pill too, and none of them takes focus.
         private void PassThrough()
         {
-            foreach (Form form in new Form[] { this, pill, box, taskPanel, player, gifCard, clipToast, callPill })
+            foreach (Form form in new Form[] { this, pill, box, taskPanel, player, clipToast, callPill })
             {
                 if (form == null || form.IsDisposed) continue;
-                bool through = gameAim || form != clipToast && form != callPill && (lentOut || (preferences.Hologram && (form == this || form == pill || form == box || form == gifCard)) || (form == this ? riding : form != taskPanel && pointing));
+                bool through = gameAim || form != clipToast && form != callPill && (lentOut || (preferences.Hologram && (form == this || form == pill || form == box)) || (form == this ? riding : form != taskPanel && pointing));
                 if (form == box && box.Choosing && !gameAim) through = false;
                 Overlay overlay = form as Overlay;
                 if (overlay != null) overlay.ClickThrough = through;
@@ -16893,7 +16897,8 @@ namespace CapriDesktop
             if (herLine != null) { Answer(ticket, herLine, TalkState.Talking); return; }
             string liteLine = callReply == null && prompt == "> you: " ? LiteAnswer(input) : null;
             if (liteLine != null) { Answer(ticket, liteLine, TalkState.Talking); return; }
-            string scanLine = callReply == null && prompt == "> you: " ? ScannerAsk(input) : null;
+            string scanNote = null;
+            string scanLine = callReply == null && prompt == "> you: " ? ScannerAsk(input, out scanNote) : null;
             if (scanLine != null) { Answer(ticket, scanLine, TalkState.Talking); return; }
             // Their answer while she's getting to know them goes to me.md, with or without a brain. Anything else ends it and goes on.
             if (prompt == "> you: ") chattedAt = DateTime.UtcNow;
@@ -16951,13 +16956,20 @@ namespace CapriDesktop
                 }
             }
             HolocallTurn pose = new HolocallTurn(HolocallStamp);
-            if (think == null && fileMessage) think = delegate(string question) { string after; return brain.Ask(question, false, out after, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); };
+            // Whether her brain works this one out. Her hands' quick moves, the news, the slow line and the rest above don't.
+            bool toBrain = plain || think != null && think == firstThink && planned.Key == null;
+            if (think == null && fileMessage) { toBrain = true; think = delegate(string question) { string after; return brain.Ask(question, false, out after, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); }; }
             if (think == null && brain.Model == null && News.Matching(input) != null) think = delegate { return News.Facts; };
             if (think == null)
             {
                 if (brain.Model == null) { Answer(ticket, Brain.Offline, TalkState.Dormant); FindBrain(); mainframe.Restore(); return; }
+                toBrain = true;
                 think = delegate(string question) { return brain.Ask(question, followAllowed, out followLine, callContext, delegate { return CallReply(ticket, typed ?? question); }, callLines, typed, photo, pose); };
             }
+            // The scan's one question is used up only by a turn that really takes its tags to her brain. Anything that
+            // answered or turned back earlier leaves it for the next question.
+            if (!toBrain) scanNote = null;
+            else if (scanNote != null) scanSpent = true;
             if (switches == 0 && prompt == "> you: ") EmoteOnMention(input, spoken || callInput);
             reply = null;
             replyDone = -1;
@@ -16986,7 +16998,7 @@ namespace CapriDesktop
                 TalkState state = TalkState.Talking;
                 string problem = null;
                 bool stuck = false;
-                try { said = JoinSpeech(ticket, text, Computer.Mask(PhoneTurn(think, text, phoned))); }
+                try { said = JoinSpeech(ticket, text, Computer.Mask(ScanTurn(scanNote, delegate { return PhoneTurn(think, text, phoned); }))); }
                 catch (BrainException error) { said = error.Message == Brain.Offline ? Brain.Offline : error.Told ? error.Message : "My brain couldn't answer. The error is under Mainframe > BRAIN."; problem = error.Message; state = TalkState.Dormant; stuck = Brain.Stalled(error); }
                 catch (Exception error) { if (plain && (error is OperationCanceledException || error is WebException && ((WebException)error).Status == WebExceptionStatus.RequestCanceled)) return; said = Brain.Explain(error, remote) ?? "That reply was cancelled. Try again."; problem = said; state = TalkState.Dormant; stuck = Brain.Stalled(error); }
                 if (string.IsNullOrWhiteSpace(said)) { said = Brain.Wordless; problem = said; state = TalkState.Dormant; }
@@ -16994,7 +17006,8 @@ namespace CapriDesktop
                 {
                     if (!IsDisposed) BeginInvoke((Action)delegate
                     {
-                        if (stuck && ticket == asking && Hops(remote, switches)) { Hear(text, shown, prompt, switches + 1, callInput, callHeard, typed: typed, photo: photo); return; }
+                        // The same question on the next model is still the one that gets the Scanner's tags.
+                        if (stuck && ticket == asking && Hops(remote, switches)) { if (scanNote != null) scanSpent = false; Hear(text, shown, prompt, switches + 1, callInput, callHeard, typed: typed, photo: photo); return; }
                         if (problem != null && ticket == asking) mainframe.ShowProblem(Brain.Brief(problem) ?? (problem.Length > 60 ? problem.Substring(0, 57) + "..." : problem));
                         else if (ticket == asking && remote != null && remote.Code && brain.Remote == remote) mainframe.ShowCloud(remote, cloudModels);
                         if (problem == Brain.LiteLine && ticket == asking) liteOffer = clock.Elapsed.TotalSeconds;
@@ -17430,6 +17443,7 @@ namespace CapriDesktop
             remarkTicket = -1;
             box.Leaving = -1;
             if (box.Visible) box.Hide();
+            DropGif();
             speech = null;
             if (docked) DockQuiet();
             if (reminderUp && !preferences.OnTop && IsHandleCreated) Native.SetWindowPos(Handle, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
@@ -17440,6 +17454,7 @@ namespace CapriDesktop
 
         private void UpdateTalk(double now)
         {
+            KeepGif(now);
             if (talkState == TalkState.Off) { talkRead.Clear(); if (box.Visible) box.Hide(); return; }
             int revealed = reply == null ? 0 : (int)((now - replyStart) * pace);
             if (reply != null && revealed >= reply.Length && replyDone < 0)
@@ -17449,7 +17464,7 @@ namespace CapriDesktop
             }
             bool comment = remarkTicket == asking;
             double hold = reply == null ? 0 : comment ? CommentHold(reply.Length, BubbleTime) : BubbleHold(reply.Length);
-            if (jealousOffer == null && !box.Choosing && replyDone >= 0 && hdSpeaking != asking && (!reminderUp || answerVoice != asking) && box.Leaving < 0 && (comment || (!box.Scrollable && !typer.Visible && !(local && !earsReady && asking == earsNotice))) && now > voiceUntil && !voice.Busy && !speaker.Busy && !chatTail.Enabled && now > replyDone + hold) box.Leaving = now;
+            if (jealousOffer == null && !box.Choosing && replyDone >= 0 && hdSpeaking != asking && (!reminderUp || answerVoice != asking) && box.Leaving < 0 && (comment || (!box.Scrollable && !typer.Visible && !(local && !earsReady && asking == earsNotice))) && now > voiceUntil && !voice.Busy && !speaker.Busy && !chatTail.Enabled && now > replyDone + hold && !box.GifHolding(now)) box.Leaving = now;
             if (box.Leaving >= 0 && now - box.Leaving > 0.25) { CloseTalk(false); return; }
             if (HoloShowing && !docked) ReadTalk(holoWindow, BubbleLine(now), revealed);
             if (HoloShowing || hidden && !docked && !ReminderShown(now)) { if (box.Visible) box.Hide(); return; }
@@ -17488,6 +17503,8 @@ namespace CapriDesktop
                 foreach (string ask in box.AskLines) line += " " + ask;
                 line += " Yes or no?";
             }
+            // A GIF under her words is read with them once it's playing, by its name.
+            if (window == box && !thinking && !box.GifBox.IsEmpty && box.GifName != null) line += " Sent a GIF: " + box.GifName + ".";
             talkRead.Show(window, line, thinking ? (object)"thinking" : replyStart);
         }
 
@@ -17495,13 +17512,13 @@ namespace CapriDesktop
         {
             if (docked)
             {
-                gifCard.Stop();
+                DropGif();
                 if (iconRampage != null || speech != null || talkState != TalkState.Off) frames.Start();
                 else frames.Stop();
                 return;
             }
             if (!preferences.Motion && !riding && seat == null && !falling && clip != glitch && clip != dangle && clip != wake && !Asleep) Play(idle);
-            if ((iconRampage != null || exploring || preferences.Motion || riding || seat != null || falling || Sulking || clip != idle || speech != null || talkState != TalkState.Off || gifCard.Showing) && !hidden) frames.Start(); else frames.Stop();
+            if ((iconRampage != null || exploring || preferences.Motion || riding || seat != null || falling || Sulking || clip != idle || speech != null || talkState != TalkState.Off || box.HasGif) && !hidden) frames.Start(); else frames.Stop();
             RenderFrame();
         }
 
@@ -18308,7 +18325,6 @@ namespace CapriDesktop
                 menu.Dispose();
                 pill.Dispose();
                 box.Dispose();
-                gifCard.Dispose();
                 FinishJobEdit(null);
                 jobEditor.Dispose();
                 typer.Dispose();
