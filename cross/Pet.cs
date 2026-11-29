@@ -61,6 +61,7 @@ namespace CapriDesktop
         [DataMember] internal bool Watch;
         [DataMember] internal bool PossessWindows = true;
         [DataMember] internal bool CapriInteractive = true;
+        [DataMember] internal int InteractiveSpan;
         // Lite mode stops her brain on this PC and pauses Watch my screen; LiteWatch remembers whether Watch was on, so Off puts it back.
         [DataMember] internal bool Lite;
         [DataMember] internal bool LiteWatch;
@@ -998,6 +999,8 @@ namespace CapriDesktop
             Brain.Picks = Saved.ThinkingPicks;
             Brain.ThinkingChanged = NotifySettings;
             Saved.Wander = Math.Max(0, Math.Min(4, Saved.Wander));
+            Saved.InteractiveSpan = Math.Max(0, Math.Min(Pet.InteractiveSpans.Length - 1, Saved.InteractiveSpan));
+            if (Saved.CapriInteractive) Saved.PossessWindows = true;
             Sfx.Level = Math.Max(0, Math.Min(100, Saved.Sounds ?? 60));
             MigrateChimes(Saved);
             Chimes.Testing = Program.Smoke != null;
@@ -2088,7 +2091,7 @@ namespace CapriDesktop
             int rightmost = area.Right - (int)Math.Ceiling(body.Size * (PerchFar - SitAcross) * DesktopScaling);
             x = Math.Max(area.X + (int)Math.Ceiling(body.Size * (SitAcross - PerchNear) * DesktopScaling), Math.Min(x, rightmost));
             seat = ledge;
-            nextPossessAt = Now + 10 + random.NextDouble() * 14;
+            nextPossessAt = Now + (10 + random.NextDouble() * 14) * MotionPace();
             Move(Seated(x, ledge.Y));
             Play(perchGlitch);
             Save();
@@ -2143,9 +2146,10 @@ namespace CapriDesktop
         private void CheckPossess(double now)
         {
             if (possession != null || lightning != null || !Saved.PossessWindows || !(Desk is HyprlandDesk)) return;
-            if (nextPossessAt < 0) { nextPossessAt = now + 12 + random.NextDouble() * 18; return; }
+            double pace = MotionPace();
+            if (nextPossessAt < 0) { nextPossessAt = now + (12 + random.NextDouble() * 18) * pace; return; }
             if (now < nextPossessAt) return;
-            nextPossessAt = now + 16 + random.NextDouble() * 20;
+            nextPossessAt = now + (16 + random.NextDouble() * 20) * pace;
             if (!Drowsy || seat == null || seat.Window == 0 || seat.Floor) return;
             Spot spot = Find(seat.Window);
             if (spot == null || !spot.Seat) return;
@@ -3193,7 +3197,7 @@ namespace CapriDesktop
             possessItem = new MenuItem { Header = "Possess my windows", ToggleType = MenuItemToggleType.CheckBox };
             possessItem.Click += Guarded(delegate { SetPossess(!Saved.PossessWindows); });
             settings.Items.Add(possessItem);
-            interactiveItem = new MenuItem { Header = "CAPRI INTERACTIVE", ToggleType = MenuItemToggleType.CheckBox };
+            interactiveItem = new MenuItem { Header = "Capri interactions", ToggleType = MenuItemToggleType.CheckBox };
             interactiveItem.Click += Guarded(delegate { SetInteractive(!Saved.CapriInteractive); });
             MenuItem gaps = new MenuItem { Header = "Glance every" };
             for (int i = 0; i < GlanceGaps.Length; i++)
@@ -5034,7 +5038,7 @@ namespace CapriDesktop
         {
             if (Saved.Wander <= 0) { nextWander = -1; return; }
             if (dragging || pressed || falling || walking || riding || lying || lieBy >= 0 || outro != null || quitting || seat == null || seat.Free || !Talk.Quiet || napAsked) return;
-            double pace = WanderPaces[Saved.Wander - 1];
+            double pace = WanderPaces[Saved.Wander - 1] * MotionPace();
             if (nextWander < 0) nextWander = now + (20 + random.NextDouble() * 40) * pace;
             if (now < nextWander) return;
             nextWander = now + (45 + random.NextDouble() * 75) * pace;
@@ -5456,7 +5460,22 @@ namespace CapriDesktop
         internal void SetInteractive(bool on)
         {
             Saved.CapriInteractive = on;
+            if (on) Saved.PossessWindows = true;
             nextInteractiveAt = -1;
+            nextLookAtAt = -1;
+            interactiveStep = 0;
+            interactiveActed = null;
+            Save();
+            Sync();
+        }
+
+        internal void SetInteractiveSpan(int span)
+        {
+            Saved.InteractiveSpan = Math.Max(0, Math.Min(InteractiveSpans.Length - 1, span));
+            nextInteractiveAt = -1;
+            nextLookAtAt = -1;
+            interactiveStep = 0;
+            interactiveActed = null;
             Save();
             Sync();
         }
@@ -7830,6 +7849,7 @@ namespace CapriDesktop
             [DataMember] internal bool RemoteOn;
             [DataMember] internal string RemoteHost;
             [DataMember] internal bool? CapriInteractive;
+            [DataMember] internal int? InteractiveSpan;
         }
 
         private static ProviderModelPick[] RecoveredProviderModels(Settings saved, ProviderModelPick[] remembered, string folder)
@@ -7867,6 +7887,7 @@ namespace CapriDesktop
             if (saved != null && newer != null)
             {
                 if (newer.CapriInteractive != null) saved.CapriInteractive = newer.CapriInteractive.Value;
+                if (newer.InteractiveSpan != null) saved.InteractiveSpan = Math.Max(0, Math.Min(InteractiveSpans.Length - 1, newer.InteractiveSpan.Value));
                 if (saved.BrainProvider == null) saved.BrainProvider = newer.BrainProvider;
                 if (saved.ProviderModels == null) saved.ProviderModels = RecoveredProviderModels(saved, newer.ProviderModels, folder);
                 if (saved.ProviderEndpoints == null) saved.ProviderEndpoints = newer.ProviderEndpoints;
@@ -7922,7 +7943,7 @@ namespace CapriDesktop
         {
             return new NewSettings { NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
                 MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,
-                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, CapriInteractive = saved.CapriInteractive };
+                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, CapriInteractive = saved.CapriInteractive, InteractiveSpan = saved.InteractiveSpan };
         }
 
         internal static string ProviderKind(Settings saved, string inferred)

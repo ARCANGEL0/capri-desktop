@@ -65,32 +65,35 @@ namespace CapriDesktop
 
         private void CheckShards(double now, AmbientFx effects)
         {
-            if (nextShardAt < 0) { nextShardAt = now + 3 + random.NextDouble() * 6; return; }
+            double pace = EffectPace();
+            if (nextShardAt < 0) { nextShardAt = now + (3 + random.NextDouble() * 6) * pace; return; }
             if (now < nextShardAt || !Drowsy || Asleep) return;
-            nextShardAt = now + 3 + random.NextDouble() * 6;
+            nextShardAt = now + (3 + random.NextDouble() * 6) * pace;
             PixelPoint at = Head;
             effects.Shard(new PixelPoint(at.X + random.Next(-Px(body.Size * 0.3), Px(body.Size * 0.3)), at.Y + random.Next(0, Px(body.Size * 0.2))));
         }
 
         private void CheckSatellite(double now, AmbientFx effects)
         {
-            if (nextSatelliteAt < 0) { nextSatelliteAt = now + 90 + random.NextDouble() * 90; return; }
+            double pace = EffectPace();
+            if (nextSatelliteAt < 0) { nextSatelliteAt = now + (90 + random.NextDouble() * 90) * pace; return; }
             if (now < nextSatelliteAt || !Drowsy || Asleep || guiding || peeking) return;
-            nextSatelliteAt = now + 90 + random.NextDouble() * 90;
+            nextSatelliteAt = now + (90 + random.NextDouble() * 90) * pace;
             PixelRect area = WorkAt(Hip);
             PixelPoint from = Head;
             int side = random.Next(2) == 0 ? -1 : 1;
             int x = side < 0 ? area.X + Px(90) : area.Right - Px(90);
             int y = area.Y + Px(60 + random.NextDouble() * 80);
-            effects.Satellite(from, new PixelPoint(x, y), delegate { nextSatelliteAt = Now + 120 + random.NextDouble() * 120; });
+            effects.Satellite(from, new PixelPoint(x, y), delegate { nextSatelliteAt = Now + (120 + random.NextDouble() * 120) * pace; });
             if (Drowsy) Play(grin);
         }
 
         private void CheckMouseZap(double now, AmbientFx effects)
         {
-            if (nextZapAt < 0) { nextZapAt = now + 12 + random.NextDouble() * 20; return; }
+            double pace = EffectPace();
+            if (nextZapAt < 0) { nextZapAt = now + (12 + random.NextDouble() * 20) * pace; return; }
             if (now < nextZapAt || !Drowsy || Asleep || guiding || peeking) return;
-            nextZapAt = now + 18 + random.NextDouble() * 26;
+            nextZapAt = now + (18 + random.NextDouble() * 26) * pace;
             PixelPoint? mouse = MouseAt != null ? MouseAt() : Mouse();
             if (mouse == null) return;
             PixelPoint head = Head;
@@ -100,13 +103,17 @@ namespace CapriDesktop
             effects.Zap(head, mouse.Value);
             effects.Ring(mouse.Value, Px(26));
             Play(grin);
-            nextZapAt = now + 30;
+            nextZapAt = now + 30 * pace;
         }
 
         private void CheckRoam(double now)
         {
-            if (Saved.Wander <= 0 || now < nextRoamAt || !Drowsy || guiding || peeking || guideStarting) return;
-            nextRoamAt = now + (Saved.Wander >= 3 ? 25 : 45) + random.NextDouble() * (Saved.Wander >= 3 ? 45 : 75);
+            if (Saved.Wander <= 0 || !Drowsy || guiding || peeking || guideStarting) return;
+            double pace = MotionPace();
+            double wait = ((Saved.Wander >= 3 ? 25 : 45) + random.NextDouble() * (Saved.Wander >= 3 ? 45 : 75)) * pace;
+            if (nextRoamAt < 0 && pace > 1) { nextRoamAt = now + wait; return; }
+            if (now < nextRoamAt) return;
+            nextRoamAt = now + wait;
             double pick = random.NextDouble();
             if (seat != null && !seat.Floor && pick < 0.55 && Stroll()) return;
             if (pick < 0.70) { PeekEdge(now); return; }
@@ -163,7 +170,7 @@ namespace CapriDesktop
             }, true);
         }
 
-        internal string ShowAround(string topic)
+        internal string ShowAround(string topic, bool quiet = false)
         {
             if (Program.Smoke != null) return "Not while I'm being tested.";
             PixelRect target;
@@ -176,7 +183,7 @@ namespace CapriDesktop
             guide?.Stop();
             guide = null;
             guiding = false;
-            guideQuiet = false;
+            guideQuiet = quiet;
             guideStarting = true;
             guideSpot = SpotNear(target);
             guideTarget = target;

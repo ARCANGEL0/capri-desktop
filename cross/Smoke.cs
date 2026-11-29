@@ -4966,7 +4966,7 @@ namespace CapriDesktop
         private void InteractiveChecks(Mainframe frame)
         {
             var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
-            string[] names = { "seat", "clip", "clipStart", "walking", "falling", "hanging", "dragging", "pressed", "outro", "outroAt", "away", "quitting", "askedHop", "nextInteractiveAt", "possession", "lightning" };
+            string[] names = { "seat", "clip", "clipStart", "walking", "falling", "hanging", "dragging", "pressed", "outro", "outroAt", "away", "quitting", "askedHop", "nextInteractiveAt", "possession", "lightning", "walkTo", "walkCarry", "nextPossessAt", "interactiveStep", "interactiveActed" };
             Dictionary<string, object> state = new Dictionary<string, object>();
             foreach (string name in names) state[name] = typeof(Pet).GetField(name, fields).GetValue(pet);
             Func<string, object> get = delegate(string name) { return typeof(Pet).GetField(name, fields).GetValue(pet); };
@@ -4974,13 +4974,17 @@ namespace CapriDesktop
             Desk deskWas = pet.Desk;
             Func<List<Spot>, Spot> chooserWas = pet.InteractiveChooser;
             Action<string> saidWas = pet.InteractiveSaid;
+            Action<string> actedWas = pet.InteractiveActed;
             Action<Action> queueWas = pet.HuskQueue;
             bool interactiveWas = pet.Saved.CapriInteractive;
+            bool possessWas = pet.Saved.PossessWindows;
+            int spanWas = pet.Saved.InteractiveSpan;
             int huskWas = pet.HuskMode;
             string claudeWas = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"), codexWas = Environment.GetEnvironmentVariable("CODEX_HOME"), imageWas = Environment.GetEnvironmentVariable("APPIMAGE");
             string own = Path.Combine(folder, "interactive", Guid.NewGuid().ToString("N"));
             InteractiveDesk fake = new InteractiveDesk();
             List<string> said = new List<string>();
+            List<string> acted = new List<string>();
             Func<System.Collections.IEnumerable, MenuItem> findMenu = null;
             findMenu = delegate(System.Collections.IEnumerable rows)
             {
@@ -4988,7 +4992,7 @@ namespace CapriDesktop
                 {
                     MenuItem item = row as MenuItem;
                     if (item == null) continue;
-                    if (item.Header as string == "CAPRI INTERACTIVE") return item;
+                    if (item.Header as string == "Capri interactions") return item;
                     MenuItem nested = findMenu(item.Items);
                     if (nested != null) return nested;
                 }
@@ -5000,57 +5004,112 @@ namespace CapriDesktop
                 Environment.SetEnvironmentVariable("CODEX_HOME", Path.Combine(own, "Codex config"));
                 Environment.SetEnvironmentVariable("APPIMAGE", Path.Combine(own, "Capri.AppImage"));
                 pet.HuskQueue = delegate(Action action) { action(); };
+                pet.SetPossess(false);
                 pet.SetInteractive(true);
                 frame.Sync();
                 MenuItem menu = findMenu(pet.ContextMenu.Items);
-                string shownInteractive = frame.Row("CAPRI INTERACTIVE") == null ? "missing" : frame.Value("CAPRI INTERACTIVE");
-                if (menu == null || !menu.IsChecked || shownInteractive != "On") throw new Exception("CAPRI INTERACTIVE is missing from her right-click menu and Mainframe, or didn't start checked: menu " + (menu == null ? "missing" : menu.IsChecked.ToString()) + ", frame " + shownInteractive + ", saved " + pet.Saved.CapriInteractive);
+                Control interactiveRow = frame.Row("Capri interactions");
+                string shownInteractive = interactiveRow == null ? "missing" : frame.Value("Capri interactions");
+                if (menu == null || !menu.IsChecked || shownInteractive != "On" || !pet.Saved.PossessWindows) throw new Exception("Capri interactions is missing from her right-click menu and Mainframe, or didn't turn possession on: menu " + (menu == null ? "missing" : menu.IsChecked.ToString()) + ", frame " + shownInteractive + ", possess " + pet.Saved.PossessWindows);
+                var span = (NeonPicker)frame.Row("Capri span");
+                if (span == null || string.Join("|", span.Choices) != string.Join("|", Pet.InteractiveSpans)) throw new Exception("Capri span is missing its Rarely, Frequently and Alive choices.");
+                foreach (int at in new[] { 0, 1, 2 })
+                {
+                    frame.Change("Capri span", at);
+                    if (pet.Saved.InteractiveSpan != at || SettingsCopy().InteractiveSpan != at || frame.Value("Capri span") != Pet.InteractiveSpans[at] || Pet.Kept(new Settings(), Pet.Newest(SettingsCopy())).InteractiveSpan != at) throw new Exception("Capri span did not save, load and show its step: " + at + " / " + frame.Value("Capri span"));
+                    double motion = pet.MotionPace(), effect = pet.EffectPace();
+                    if (at == 0 && (motion != 8 || effect != 4)) throw new Exception("Capri span Rarely did not slow her walks and effects: " + motion + " / " + effect);
+                    if (at == 1 && (motion != 1 || effect != 1)) throw new Exception("Capri span Frequently changed her usual pace: " + motion + " / " + effect);
+                    if (at == 2 && (motion >= 1 || effect >= 1)) throw new Exception("Capri span Alive did not make her more active: " + motion + " / " + effect);
+                }
+                frame.Change("Capri span", 0);
                 fake.Shown.Add(new Spot { Window = 81, Bounds = new PixelRect(-500, 300, 800, 400), Seat = true, Solid = true, Name = "Browser" });
                 fake.Shown.Add(new Spot { Window = 82, Bounds = new PixelRect(400, 300, 800, 400), Seat = true, Solid = true, Name = "Claude Code" });
                 pet.Desk = fake;
                 pet.InteractiveChooser = spots => spots.Find(s => s.Window == 81);
                 pet.InteractiveSaid = said.Add;
+                pet.InteractiveActed = acted.Add;
                 foreach (string name in new[] { "seat", "walking", "falling", "hanging", "dragging", "pressed", "outro", "askedHop", "away", "quitting" }) set(name, name == "seat" || name == "outro" ? null : (object)false);
                 pet.StandUp(); pet.Animate("idle"); pet.Talk.Dismiss();
                 double now = 5000;
                 pet.TickInteractive(now);
                 double first = (double)get("nextInteractiveAt");
-                if (pet.Seat != null || said.Count != 0 || first < now + 300 || first > now + 720) throw new Exception("CAPRI INTERACTIVE didn't wait several minutes before taking a window: " + first);
+                if (pet.Seat != null || said.Count != 0 || first < now + 1200 || first > now + 3000) throw new Exception("Capri interactions didn't wait a long time before taking a window: " + first);
                 pet.TickInteractive(first - 1);
-                if (pet.Seat != null || said.Count != 0) throw new Exception("CAPRI INTERACTIVE acted before its timer was up.");
+                if (pet.Seat != null || said.Count != 0) throw new Exception("Capri interactions acted before its timer was up.");
                 pet.TickInteractive(first);
                 Action outro = (Action)get("outro");
-                if (outro == null) throw new Exception("CAPRI INTERACTIVE timed out without glitching her onto a window.");
+                if (outro == null) throw new Exception("Capri interactions timed out without glitching her onto a window.");
                 set("outro", null);
                 outro();
-                if (pet.Seat == null || pet.Seat.Window != 81 || said.Count != 1 || Array.IndexOf(Pet.InteractiveBrowserLines, said[0]) < 0) throw new Exception("CAPRI INTERACTIVE didn't sit on the chosen window and talk about what was on it: " + (said.Count == 0 ? "nothing said" : said[0]));
+                if (pet.Seat == null || pet.Seat.Window != 81 || said.Count != 1 || Array.IndexOf(Pet.InteractiveBrowserLines, said[0]) < 0) throw new Exception("Capri interactions didn't sit on the chosen window and talk about what was on it: " + (said.Count == 0 ? "nothing said" : said[0]));
+                if (pet.LastInteractiveAction != "possess" || acted.Count != 1 || acted[0] != "possess") throw new Exception("Capri interactions didn't report the window possession: " + (acted.Count == 0 ? "nothing" : acted[0]));
                 double after = (double)get("nextInteractiveAt");
-                if (after < first + 900 || after > first + 1800) throw new Exception("CAPRI INTERACTIVE came back too soon after a visit: " + (after - first));
+                if (after < first + 3600 || after > first + 7200) throw new Exception("Capri interactions came back too soon after a visit: " + (after - first));
+                foreach (int at in new[] { 1, 2 })
+                {
+                    frame.Change("Capri span", at);
+                    double start = first + at * 10000;
+                    foreach (string name in new[] { "seat", "walking", "falling", "hanging", "dragging", "pressed", "outro", "askedHop", "away", "quitting" }) set(name, name == "seat" || name == "outro" ? null : (object)false);
+                    pet.StandUp(); pet.Animate("idle"); pet.Talk.Dismiss();
+                    set("nextInteractiveAt", start);
+                    pet.TickInteractive(start);
+                    double wait = (double)get("nextInteractiveAt") - start;
+                    set("outro", null);
+                    double low = at == 1 ? 300 : 45, high = at == 1 ? 720 : 120;
+                    if (wait < low || wait > high) throw new Exception("Capri span " + Pet.InteractiveSpans[at] + " waited " + wait + " instead of " + low + " to " + high + ".");
+                }
+                frame.Change("Capri span", 0);
+                set("interactiveStep", 1);
+                string[] moves = { "walk", "teleport", "point", "possess" };
+                for (int i = 0; i < moves.Length; i++)
+                {
+                    double tick = after + 10000 + i * 1000;
+                    foreach (string name in new[] { "seat", "walking", "falling", "hanging", "dragging", "pressed", "outro", "askedHop", "away", "quitting" }) set(name, name == "seat" || name == "outro" ? null : (object)false);
+                    pet.StandUp(); pet.Animate("idle"); pet.Talk.Dismiss();
+                    acted.Clear(); said.Clear();
+                    set("nextInteractiveAt", tick);
+                    pet.TickInteractive(tick);
+                    Action moveOutro = (Action)get("outro");
+                    if (moveOutro == null) throw new Exception("Capri interactions timed out instead of " + moves[i] + "ing.");
+                    set("outro", null);
+                    moveOutro();
+                    if (pet.LastInteractiveAction != moves[i] || acted.Count != 1 || acted[0] != moves[i] || said.Count != 1) throw new Exception("Capri interactions didn't " + moves[i] + " and talk: " + (acted.Count == 0 ? "nothing" : acted[0]) + ", said " + said.Count);
+                    Action arrival = (Action)get("outro");
+                    set("outro", null);
+                    if (arrival != null) arrival();
+                }
+                said.Clear(); acted.Clear();
+                set("interactiveStep", 0);
                 pet.SetHusk(3); pet.Talk.Dismiss();
                 HuskFeed("claude", "UserPromptSubmit");
-                if (!pet.Husk.Active("claude")) throw new Exception("A running Claude session wasn't visible to CAPRI INTERACTIVE.");
+                if (!pet.Husk.Active("claude")) throw new Exception("A running Claude session wasn't visible to Capri interactions.");
                 pet.Talk.Dismiss();
-                if (!pet.PossessInteractiveNow() || said.Count != 2 || Array.IndexOf(Pet.InteractiveClaudeLines, said[1]) < 0) throw new Exception("CAPRI INTERACTIVE wasn't jealous of a running Claude session: " + (said.Count < 2 ? "nothing said" : said[1]));
+                if (!pet.PossessInteractiveNow() || said.Count != 1 || Array.IndexOf(Pet.InteractiveClaudeLines, said[0]) < 0) throw new Exception("Capri interactions wasn't jealous of a running Claude session: " + (said.Count == 0 ? "nothing said" : said[0]));
                 pet.SetHusk(0); pet.Talk.Dismiss();
                 fake.Shown[1].Name = "Codex terminal";
                 pet.InteractiveChooser = spots => spots.Find(s => s.Window == 82);
-                if (!pet.PossessInteractiveNow() || said.Count != 3 || Array.IndexOf(Pet.InteractiveCodexLines, said[2]) < 0) throw new Exception("CAPRI INTERACTIVE wasn't jealous of a Codex window: " + (said.Count < 3 ? "nothing said" : said[2]));
+                said.Clear();
+                if (!pet.PossessInteractiveNow() || said.Count != 1 || Array.IndexOf(Pet.InteractiveCodexLines, said[0]) < 0) throw new Exception("Capri interactions wasn't jealous of a Codex window: " + (said.Count == 0 ? "nothing said" : said[0]));
                 pet.SetInteractive(false);
                 frame.Sync();
-                if (menu.IsChecked || frame.Value("CAPRI INTERACTIVE") != "Off" || pet.PossessInteractiveNow()) throw new Exception("Turning CAPRI INTERACTIVE off left it ticking or checked.");
+                if (menu.IsChecked || frame.Value("Capri interactions") != "Off" || pet.PossessInteractiveNow()) throw new Exception("Turning Capri interactions off left it ticking or checked.");
+                if (pet.MotionPace() != 1 || pet.EffectPace() != 1) throw new Exception("Turning Capri interactions off left her paces slowed.");
                 set("outro", null);
                 pet.TickInteractive(after);
-                if (get("outro") != null) throw new Exception("CAPRI INTERACTIVE still glitched her onto a window after being turned off.");
+                if (get("outro") != null) throw new Exception("Capri interactions still glitched her onto a window after being turned off.");
                 pet.SetInteractive(true);
                 frame.Sync();
-                checks.Add("PASS capri interactive: the checked right-click and Mainframe switch save it, the first visit waits 5 to 12 minutes and later ones 15 to 30, she glitches onto a chosen window, talks about what's on it, gets jealous of Claude and Codex, and Off stops it everywhere");
+                checks.Add("PASS capri interactions: the checked right-click and Mainframe switch save it and turn possession on, Capri span saves Rarely, Frequently and Alive with their waits and paces, she walks, teleports, points and flashes lightning, possesses windows, talks about what's on them, gets jealous of Claude and Codex, and Off stops it everywhere");
             }
             finally
             {
                 if (huskWas != 0) pet.SetHusk(huskWas); else pet.SetHusk(0);
                 pet.HuskQueue = queueWas;
                 pet.SetInteractive(interactiveWas);
-                pet.InteractiveChooser = chooserWas; pet.InteractiveSaid = saidWas; pet.Desk = deskWas;
+                pet.SetInteractiveSpan(spanWas);
+                pet.SetPossess(possessWas);
+                pet.InteractiveChooser = chooserWas; pet.InteractiveSaid = saidWas; pet.InteractiveActed = actedWas; pet.Desk = deskWas;
                 pet.Talk.Dismiss();
                 Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", claudeWas);
                 Environment.SetEnvironmentVariable("CODEX_HOME", codexWas);
@@ -5067,7 +5126,7 @@ namespace CapriDesktop
                 { "Check in on me", "check_ins", "NoCheckIns" }, { "Always on top", "always_on_top", "NotOnTop" },
                 { "Remember what she sees", "", "NoCaughtUp" }, { "Stay on my model", "", "StayOnModel" }, { "Start at login", "startup", "" },
                 { "Show on Discord", "discord_presence", "NoDiscord" }, { "Remember our chats", "", "NoMemories" },
-                { "Head pats", "head_pats", "NoHeadPats" }, { "Legacy stand", "legacy_stand", "LegacyStand" }, { "CAPRI INTERACTIVE", "", "CapriInteractive" }, { "Follow-up messages", "follow_ups", "NoFollowUps" },
+                { "Head pats", "head_pats", "NoHeadPats" }, { "Legacy stand", "legacy_stand", "LegacyStand" }, { "Capri interactions", "", "CapriInteractive" }, { "Follow-up messages", "follow_ups", "NoFollowUps" },
                 { "Message sent", "", "NoChimeSent" }, { "Heard you", "", "NoChimeHeard" }, { "Listening", "", "NoChimeListening" },
                 { "Weather", "", "Weather" }
             };
