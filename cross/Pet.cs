@@ -2777,7 +2777,11 @@ namespace CapriDesktop
             Talk.Dismiss();
             using var turn = new CancellationTokenSource();
             listening = turn;
-            if (Saved.ListenCapri) StopNameListening("TALK owns the microphone. Re-enable Listen for Capri afterward.");
+            if (NameListeningEnabled)
+            {
+                StopNameListening("TALK owns the microphone. Name listening resumes when TALK finishes.");
+                nameBarPaused = true;
+            }
             Talk.Thinking("(listening · TALK to cancel)");
             string text = null, problem = null;
             try
@@ -2845,7 +2849,11 @@ namespace CapriDesktop
         {
             if (hearing.Testing || quitting || MacQuit.Quitting) return;
             if (StopListening()) Talk.Dismiss();
-            if (Saved.ListenCapri) StopNameListening("Test mic owns the microphone. Re-enable Listen for Capri afterward.");
+            if (NameListeningEnabled)
+            {
+                StopNameListening("Test mic owns the microphone. Name listening resumes when the test finishes.");
+                nameBarPaused = true;
+            }
             hearing.StartTest(Now);
             StartHearingTap(true);
             NotifySettings();

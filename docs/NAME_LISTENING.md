@@ -26,16 +26,17 @@ integration. This is half-duplex gating, not acoustic echo cancellation or speak
 authentication. Physical false-trigger, reverberation, audibility and full-duplex
 qualification must be reported separately from deterministic tests.
 
-Mute, sleep, Stop, account/model/session and selected-device changes close the
-conversation and revoke pending results. The selected node/fingerprint is
-verified on startup, before every accepted final, and periodically during the
-session. Disconnection or decoder failure stops the worker; there is no fallback
-to a monitor/loopback or another default microphone. The host must apply its Stop
-latch rather than automatically reopening a stopped microphone every UI tick.
+Mute, sleep and Quiet pause name listening and resume when the bar clears. Stop,
+account/model/session and selected-device changes close the conversation and
+revoke pending results. The selected node/fingerprint is verified on startup,
+before every accepted final, and periodically during the session. Disconnection
+or decoder failure stops the worker; there is no fallback to a monitor/loopback
+or another default microphone. The host keeps an explicit Stop latched and only
+resumes a bar-caused pause when the bar clears.
 
-TALK stops name listening and waits for its worker to exit before opening the
+TALK pauses name listening and waits for its worker to exit before opening the
 default microphone, so pending name transcripts cannot submit the same words.
-Re-enable Listen for Capri afterward. Lines Capri says during TALK wait until
+Name listening resumes when TALK finishes. Lines Capri says during TALK wait until
 the turn finishes. TALK setup is in [README: Linux TALK setup](../README.md#linux-talk-setup)
 and [help: TALK on Linux](../site/help/knowledge.md#talk-on-linux).
 
