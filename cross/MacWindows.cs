@@ -333,7 +333,8 @@ namespace CapriDesktop
             var run = Run;
             Func<List<Display>> displays = Displays;
             Func<ToolArguments, string> native = Hands.NativeWindow;
-            Func<bool> terminal = Hands.TerminalAvailable;
+            Func<OpenWindow, ToolArguments, string> arrangeNative = Hands.NativeArrange;
+            Func<bool> arrangeAvailable = Hands.ArrangeAvailable, terminal = Hands.TerminalAvailable;
             bool mac = Hands.OnMac;
             string notice = permission;
             Dictionary<string, Saved> beforeSaved = new Dictionary<string, Saved>(saved);
@@ -466,17 +467,30 @@ namespace CapriDesktop
                 checks.Add("PASS Mac arranging: ten second runner, timeout guidance, process guards, Accessibility -1719, optional minimization and untitled window indices");
                 checks.Add("PASS Mac arranging: quoted titles, relative measures, cancellation, refused bounds and permission guidance use fake commands");
                 Hands.OnMac = false;
+                Hands.ArrangeAvailable = null;
                 foreach (string action in Actions)
                     if (Hands.KitFor().Has("app_window:" + action) || Hands.Unable("app_window", new ToolArguments { Action = action }) != Hands.ArrangeLine) throw new Exception("Linux lost its arranging gap: " + action);
                 foreach (string action in new[] { "pin_on_top", "unpin" })
                     if (Hands.KitFor().Has("app_window:" + action) || Hands.Unable("app_window", new ToolArguments { Action = action }) != Hands.ArrangeLine) throw new Exception("Linux lost its pinning gap.");
                 checks.Add("PASS Mac arranging: native dispatch is wired, pinning stays missing on Mac, and Linux keeps its existing gaps");
+                Hands.ArrangeAvailable = () => true;
+                Hands.NativeArrange = delegate { return "Moved the window."; };
+                foreach (string action in Actions)
+                    if (!Hands.KitFor().Has("app_window:" + action) || Hands.Unable("app_window", new ToolArguments { Action = action }) != null) throw new Exception("Linux lost its native arranging route: " + action);
+                foreach (string action in new[] { "pin_on_top", "unpin" })
+                {
+                    string line = Hands.Unable("app_window", new ToolArguments { Action = action });
+                    if (Hands.KitFor().Has("app_window:" + action) || line == null || line == Hands.ArrangeLine) throw new Exception("Linux lost its native pinning gap: " + action);
+                }
+                checks.Add("PASS Mac arranging: a live Linux backend exposes native arranging and keeps only pinning unavailable");
             }
             finally
             {
                 Run = run;
                 Displays = displays;
                 Hands.NativeWindow = native;
+                Hands.NativeArrange = arrangeNative;
+                Hands.ArrangeAvailable = arrangeAvailable;
                 Hands.TerminalAvailable = terminal;
                 Hands.OnMac = mac;
                 permission = notice;
