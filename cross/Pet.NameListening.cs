@@ -68,6 +68,7 @@ namespace CapriDesktop
         private Task nameLifetime = Task.CompletedTask;
         private long nameEpoch;
         private bool nameStopped = true, nameStartup, nameClosed, nameChecking, nameStarting;
+        private bool nameBarPaused;
         // Her current stopped state was caused by the lock, so only a detected unlock may bring her back.
         private bool nameLockPaused;
         // A manual activation still owes its "can't always tell" note, shown only once she really begins capture.
@@ -346,6 +347,12 @@ namespace CapriDesktop
             NotifySettings();
         }
 
+        private string NameBarStatus()
+        {
+            return Listening ? "TALK owns the microphone. Name listening resumes when TALK finishes."
+                : "Name listening paused. It resumes when Capri is awake and unmuted.";
+        }
+
         private void StopNameListening(string status = "Name listening stopped. Turn Listen for Capri on to resume.")
         {
             nameEpoch++;
@@ -353,6 +360,7 @@ namespace CapriDesktop
             nameStarting = false;
             nameStartup = false;
             nameLockPaused = false;
+            nameBarPaused = false;
             nameEars.Stop();
             SetNameStatus(status);
         }
@@ -375,7 +383,8 @@ namespace CapriDesktop
                     return;
                 }
                 nameActivationNote = false;
-                SetNameStatus(Listening ? "Finish TALK, then turn Listen for Capri off and on." : "Name listening paused. Unmute and wake Capri, then turn Listen for Capri off and on.");
+                nameBarPaused = true;
+                SetNameStatus(NameBarStatus());
                 return;
             }
             NameContext captured = CaptureNameContext();
@@ -416,7 +425,13 @@ namespace CapriDesktop
                         nameLockPaused = true;
                         return;
                     }
-                    StopNameListening("The listening context changed during startup. Re-enable Listen for Capri.");
+                    if (contextChanged)
+                    {
+                        StopNameListening("The listening context changed during startup. Re-enable Listen for Capri.");
+                        return;
+                    }
+                    StopNameListening(NameBarStatus());
+                    nameBarPaused = true;
                     return;
                 }
                 nameContext = captured;
@@ -435,6 +450,7 @@ namespace CapriDesktop
             finally { if (ticket == nameEpoch) nameStarting = false; }
         }
 
+        // Listen for Capri picks its mic the same way INPUT does, so nobody has to choose one in chat.
         private void ChooseNameMicrophone()
         {
             if (OperatingSystem.IsMacOS()) { ChooseMacNameMicrophone(); return; }
@@ -571,11 +587,34 @@ namespace CapriDesktop
             DropNameHoldForChangedContext();
             // ONE read per tick: it feeds the observation, the startup probe and the stop branch, so they can never disagree.
             bool? locked = OperatingSystem.IsLinux() ? Pet.LockedForNameListening() : null;
-            if (nameStartup && opened && locked != true)
+            if (nameStartup && opened && locked != true && !NameBarredAt(locked))
             { nameStartup = false; StartNameListeningFromHold(); }
             // A held state must keep reading the lock, or an unlock could never be seen.
             if (OperatingSystem.IsLinux() && Saved.ListenCapri) ObserveNameLock(locked);
-            if (nameStopped) return;
+            if (nameStopped)
+            {
+                if (nameBarPaused && nameContext != null && !SameNameContext(nameContext))
+                {
+                    nameBarPaused = false;
+                    SetNameStatus("The listening context changed. Turn Listen for Capri off and on to resume.");
+                    return;
+                }
+                if (nameBarPaused && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked) &&
+                    (nameContext == null || SameNameContext(nameContext)))
+                {
+                    nameBarPaused = false;
+                    StartNameListening();
+                    return;
+                }
+                // While Listen for Capri is on and nothing bars her, she keeps trying to start the decoder, so a blip
+                // from the mic or a failed start doesn't leave her deaf.
+                if (Saved.ListenCapri && !nameClosed && !NameBarredAt(locked) &&
+                    (nameContext == null || SameNameContext(nameContext)))
+                {
+                    StartNameListening();
+                }
+                return;
+            }
             if (NameBarredAt(locked) || nameContext != null && !SameNameContext(nameContext))
             {
                 // A changed context outranks the lock: it was already dropped above, so this is never a lock pause.
@@ -588,10 +627,24 @@ namespace CapriDesktop
                     nameLockPaused = true;
                     return;
                 }
-                StopNameListening("Name listening stopped after a state change. Turn Listen for Capri off and on to resume.");
+                if (contextChanged)
+                {
+                    StopNameListening("Name listening stopped after a state change. Turn Listen for Capri off and on to resume.");
+                    return;
+                }
+                StopNameListening(NameBarStatus());
+                nameBarPaused = true;
                 return;
             }
-            if (nameStarting || !nameEars.Active) return;
+            if (nameStarting || !nameEars.Active)
+            {
+                if (!nameStopped && Saved.ListenCapri && !NameBarredAt(locked) &&
+                    (nameContext == null || SameNameContext(nameContext)))
+                {
+                    StartNameListening();
+                }
+                return;
+            }
             // The decoder's barred flag must be the same lock answer this tick already acted on, never a second read.
             nameEars.Update(NameState(locked));
             if (nameChecking || Now < nextNameIdentityCheck) return;
