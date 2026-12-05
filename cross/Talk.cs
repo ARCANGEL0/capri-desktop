@@ -1037,13 +1037,15 @@ namespace CapriDesktop
             }
             sheet.Glitch = glitch;
             sheet.CursorOn = thinking ? (int)(now * 2.5) % 2 == 0 : replyDone < 0 || (int)(now * 2) % 2 == 0;
+            // During a holocall the card shows her words, so the bubble stays down.
+            if (pet.InHoloCall) { if (Bubble.IsVisible) Bubble.Hide(); return; }
             Bubble.Place(pet.Head, pet.FeetPoint, pet.Area, pet.DesktopScaling);
             if (Typer.IsVisible) Typer.Follow(Bubble.PanelOnScreen, pet.Area, pet.DesktopScaling);
         }
 
         private void UpdatePill(double now)
         {
-            bool allowed = !pet.Busy;
+            bool allowed = !pet.Busy && !pet.InHoloCall;
             if (allowed && (pet.Hovered || (Pill.IsVisible && Pill.Over) || Typer.IsVisible || reply != null || thinking)) pillUntil = Math.Max(pillUntil, now + 1.5);
             if (!allowed || now > pillUntil) { if (Pill.IsVisible) Pill.Hide(); return; }
             double scale = pet.DesktopScaling;

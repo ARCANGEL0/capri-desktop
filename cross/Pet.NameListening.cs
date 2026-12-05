@@ -575,14 +575,22 @@ namespace CapriDesktop
         internal void NameLineAccepted(string text)
         {
             nameHeardAt = Now;
-            if (Asleep) Wake();
-            // Her name on its own is the cue to go ahead, decided exactly as the Python gate decides it, so a line it
-            // accepts as name-only never counts as a request. A line that carries one plays Heard you, like Windows.
-            if (NameListeningText.NameAlone(text)) { Chimes.Play(Chime.Listening); return; }
-            string request = NameListeningText.Request(text);
-            if (request.Length == 0) return;
-            Chimes.Play(Chime.Heard);
-            Hear(request, true);
+            bool woke = Asleep;
+            if (woke) Wake();
+            // Her name on its own is the cue to go ahead, decided exactly as the Python gate decides it. She opens a call
+            // and hears the rest through your own speech-to-text. A request said in the same breath is only used as is
+            // when speech-to-text is local, since the wake word decoder is too small to trust with whole sentences.
+            string request = NameListeningText.NameAlone(text) ? "" : NameListeningText.Request(text);
+            if (request.Length > 0 && Saved.SttProvider == null)
+            {
+                Chimes.Play(Chime.Heard);
+                if (Program.Smoke == null) StartConversation();
+                Hear(request, true);
+                return;
+            }
+            if (!woke) Play(seat != null ? perchGlitch : glitch);
+            Chimes.Play(Chime.Listening);
+            if (Program.Smoke == null) StartConversation(0.6);
         }
 
         private void TickNameListening()

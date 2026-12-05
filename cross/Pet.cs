@@ -1432,6 +1432,7 @@ namespace CapriDesktop
             TickClones();
             Desk.BindScreens(Screens.All);
             TickNameListening();
+            TickConversation();
             TickHearing();
             if (ContextMenu.IsOpen && Desk is HyprlandDesk menuDesk && (menuDesk.Desktop.VisualSnapshot == null || menuDesk.Desktop.VisualSnapshot.Locked)) ContextMenu.Close();
             if (releaseSettling && Desk is HyprlandDesk settlingDesk && (settlingDesk.Desktop.VisualSnapshot == null || settlingDesk.Desktop.VisualSnapshot.Locked)) CancelNativeRelease();
@@ -1470,7 +1471,7 @@ namespace CapriDesktop
                 else if (seat != null) HoldSeat(now);
             }
             if (walking && !pressed) Walk(now);
-            if (now >= nextCheck && !away && !pressed)
+            if (now >= nextCheck && !away && !pressed && !InHoloCall)
             {
                 nextCheck = now + 0.25;
                 CheckSeat(now);
@@ -2597,8 +2598,10 @@ namespace CapriDesktop
         internal async Task RunVoiceTurn()
         {
             if (away || quitting || MacQuit.Quitting) return;
-            if (StopListening()) { Talk.Dismiss(); return; }
-            if (Listen == null) { Talk.Answer("(voice)", "Voice chat isn't on this build yet. Type to me for now."); return; }
+            bool follow = followingUp;
+            followingUp = false;
+            if (StopListening()) { conversing = false; listenAt = -1; Talk.Dismiss(); return; }
+            if (Listen == null) { conversing = false; Talk.Answer("(voice)", "Voice chat isn't on this build yet. Type to me for now."); return; }
             Func<Action, CancellationToken, Task<string>> listen = Listen;
             StopHearingTest();
             Typed();
@@ -2624,19 +2627,26 @@ namespace CapriDesktop
                     await Task.WhenAll(nameLifetime, hearingClosing);
                     if (listening != turn) return;
                     StartHearingTap(false);
-                    text = await Task.Run(() => listen(() => Dispatcher.UIThread.Post(delegate
+                    Ears.Patience = follow ? FollowUpPatience : 6;
+                    try
                     {
-                        if (listening == turn) Talk.Thinking("(hearing your words · TALK to cancel)");
-                    }), turn.Token));
+                        text = await Task.Run(() => listen(() => Dispatcher.UIThread.Post(delegate
+                        {
+                            if (listening == turn) Talk.Thinking("(hearing your words · TALK to cancel)");
+                        }), turn.Token));
+                    }
+                    finally { Ears.Patience = 6; }
                 }
                 catch (IOException error) { problem = error.Message; }
                 catch (Exception) { problem = "My offline ears stopped. Try TALK again."; }
                 if (listening != turn) return;
                 FinishListening(turn);
+                if (string.IsNullOrWhiteSpace(text) && follow && problem == null) { conversing = false; Talk.Dismiss(); NotifySettings(); return; }
                 Chimes.Play(Chime.Heard);
-                if (!string.IsNullOrWhiteSpace(text)) { hearing.Heard(); Hear(text, true); }
+                if (!string.IsNullOrWhiteSpace(text)) { hearing.Heard(); if (Program.Smoke == null) StartConversation(); Hear(text, true); }
                 else
                 {
+                    conversing = false;
                     if (problem != null) hearing.Failed(problem); else hearing.Missed();
                     Talk.Answer("(voice)", problem ?? "I didn't catch that. Try TALK again.");
                 }

@@ -388,7 +388,7 @@ namespace CapriDesktop
                 using Process run = mac ? Start(mic) : Start(mic, RecorderArguments());
                 using var kill = limit.Token.Register(() => Stop(run));
                 Task errors = run.StandardError.BaseStream.CopyToAsync(Stream.Null, limit.Token);
-                try { return await Words(run.StandardOutput.BaseStream, limit.Token, () => { started = true; limit.CancelAfter(TimeSpan.FromSeconds(15)); }).ConfigureAwait(false); }
+                try { return await Words(run.StandardOutput.BaseStream, limit.Token, () => { started = true; limit.CancelAfter(TimeSpan.FromSeconds(Patience + 15)); }).ConfigureAwait(false); }
                 finally
                 {
                     Stop(run);
@@ -500,7 +500,8 @@ namespace CapriDesktop
 
         internal static async Task<short[]> Words(Stream mic, CancellationToken stop, Action started = null)
         {
-            short[] samples = new short[15 * Rate];
+            double patience = Patience;
+            short[] samples = new short[(int)((patience + 9) * Rate)];
             byte[] frame = new byte[Frame * 2];
             int used = 0, quiet = 0, first = -1, run = 0, voicedFrames = 0;
             // A 280 Hz high-pass: speech sits above it, fan drone and mains hum below. The clip she sends
@@ -537,7 +538,7 @@ namespace CapriDesktop
                 if (voiced && first < 0) first = used - Frame * run;
                 // Speech means 120 ms of sound in a row. A key click is one or two frames.
                 if (!heard) heard = run >= 6;
-                if (!heard && used >= 6 * Rate) break;
+                if (!heard && used >= patience * Rate) break;
                 if (heard && quiet >= 40) break;
             }
             int from = Math.Max(0, first - Rate / 2);
@@ -547,6 +548,8 @@ namespace CapriDesktop
         }
 
         internal static string Device;
+        // Seconds TALK waits for you to start talking. Follow-up turns in a call wait longer.
+        internal static double Patience = 6;
         internal static string[] RecorderArguments()
         {
             var args = new List<string> { "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=50", "--client-name=Capri" };
