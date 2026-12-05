@@ -410,7 +410,7 @@ namespace CapriDesktop
         private static readonly string[] ChimeVolumeNames = { "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
         private readonly NeonPicker answers;
         private readonly Control answersLabel;
-        private readonly NeonEntry voiceKey, voiceId, nickname, custom, localAddress, weatherCity;
+        private readonly NeonEntry voiceKey, voiceId, nickname, custom, localAddress, weatherCity, sttApiKey, sttModel, sttLanguage;
         private bool paged, syncing, closed, finishing;
         private string layout;
         private int building;
@@ -419,14 +419,50 @@ namespace CapriDesktop
         private static readonly string[] Lengths = { "Short", "Medium", "Long" };
         private static readonly string[] ReplyNames = { "Short", "Medium", "Long", "No limit" };
         private static readonly int[] Recalls = { 8, 16, 32 };
-        private static readonly int[][] FoldedLeft = { new[] { 232, 428 }, new[] { 478, 488 }, new[] { 644, 940 }, new[] { 1040, 1121 }, new[] { 1232, 1284 }, new[] { 1284, 1312 } };
+        private static readonly int[][] FoldedLeft = { new[] { 232, 428 }, new[] { 478, 488 }, new[] { 804, 1100 }, new[] { 1200, 1281 }, new[] { 1392, 1444 }, new[] { 1444, 1472 } };
         private static readonly int[][] FoldedRight = { new[] { 166, 194 }, new[] { 400, 782 }, new[] { 1006, 2028 } };
         // Her ears and Open ears folder, under Typing mode on Mac and Linux. Simple Settings folds them with the rest of VOICE.
-        private static readonly int[] EarsBand = { 428, 488 };
-        private static readonly int[] ChimeBand = { 488, 630 };
+        private static readonly int[] EarsBand = { 428, 648 };
+        private static readonly int[] ChimeBand = { 648, 804 };
         private static bool HearsHere => OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
+        private static readonly string[][] SttProviders =
+        {
+            new[] { "openai", "OpenAI" },
+            new[] { "groq", "Groq" },
+            new[] { "deepgram", "Deepgram" },
+            new[] { "elevenlabs", "ElevenLabs" },
+            new[] { "mistral", "Mistral" },
+            new[] { "together", "Together AI" },
+            new[] { "huggingface", "Hugging Face" },
+            new[] { "lemonfox", "Lemonfox" },
+            new[] { "assemblyai", "AssemblyAI" },
+            new[] { "gladia", "Gladia" },
+            new[] { "speechmatics", "Speechmatics" },
+            new[] { "arcxapi", "Arc.xApi" },
+        };
+        private string[] SttChoices()
+        {
+            var names = new List<string> { "Auto" };
+            foreach (string name in pet.EarsChoices()) if (name != "Auto") names.Add(name);
+            foreach (string[] provider in SttProviders) names.Add(provider[1]);
+            return names.ToArray();
+        }
+        private static string SttId(string value)
+        {
+            string text = (value ?? "").Trim();
+            foreach (string[] provider in SttProviders)
+                if (string.Equals(text, provider[0], StringComparison.OrdinalIgnoreCase) || string.Equals(text, provider[1], StringComparison.OrdinalIgnoreCase)) return provider[0];
+            if (string.Equals(text, "Deepgraph", StringComparison.OrdinalIgnoreCase)) return "deepgram";
+            return text.ToLowerInvariant();
+        }
+        private static string SttLabel(string value)
+        {
+            string id = SttId(value);
+            foreach (string[] provider in SttProviders) if (provider[0] == id) return provider[1];
+            return value;
+        }
         private static int[][] With(int[][] bands, int[] band) { var all = new int[bands.Length + 1][]; bands.CopyTo(all, 0); all[bands.Length] = band; return all; }
-        private static readonly int[][] MissingLeft = { new[] { 428, 648 }, new[] { 672, 700 }, new[] { 756, 784 }, new[] { 854, 940 }, new[] { 1040, 1121 }, new[] { 1150, 1314 }, new[] { 1342, 1728 } };
+        private static readonly int[][] MissingLeft = { new[] { 428, 808 }, new[] { 832, 860 }, new[] { 916, 944 }, new[] { 1014, 1100 }, new[] { 1200, 1281 }, new[] { 1310, 1474 }, new[] { 1502, 1888 } };
         private static readonly int[][] MissingRight = { new[] { 316, 344 }, new[] { 400, 428 }, new[] { 581, 665 }, new[] { 1006, 1180 }, new[] { 1408, 2028 } };
 
         internal Mainframe(Pet owner) : base("Mainframe")
@@ -590,53 +626,75 @@ namespace CapriDesktop
             if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
             {
                 // Her ears are the speech models you put in her ears folder, so the list is read again each time Mainframe syncs.
+                // The cloud speech-to-text providers that take an API key come after them.
                 Named("Her ears", 0, 428);
                 NeonPicker ears = null;
                 ears = Picker("Her ears", 184, 431, 172, () =>
                 {
-                    string[] names = pet.EarsChoices();
+                    string[] names = SttChoices();
                     ears.Options(names);
-                    return Math.Max(0, Array.IndexOf(names, pet.Saved.Ears ?? "Auto"));
-                }, i => pet.SetEars(pet.EarsChoices()[Math.Min(i, pet.EarsChoices().Length - 1)]));
-                ears.Height = 22; ears.Ellipsis = true; ears.Options(pet.EarsChoices());
+                    string current = pet.Saved.SttProvider ?? pet.Saved.Ears ?? "Auto";
+                    int selected = names.IndexOf(current);
+                    if (selected < 0) selected = names.IndexOf(SttLabel(current));
+                    return Math.Max(0, selected);
+                }, i =>
+                {
+                    string[] names = SttChoices();
+                    string picked = names[Math.Min(i, names.Length - 1)];
+                    if (picked == "Auto") { pet.Saved.Ears = null; pet.Saved.SttProvider = null; }
+                    else if (pet.EarsChoices().Contains(picked)) { pet.Saved.Ears = picked; pet.Saved.SttProvider = null; }
+                    else { pet.Saved.Ears = null; pet.Saved.SttProvider = SttId(picked); }
+                    pet.Save();
+                });
+                ears.Options(SttChoices()); ears.Height = 22; ears.Ellipsis = true;
                 Key("Open ears folder", 28, 459, 328, 22, pet.OpenEars);
+                sttApiKey = Entry("STT API key", "Paste your cloud STT API key", 184, 489, 172, 22, () => { if (!syncing) { pet.Saved.SttApiKey = sttApiKey.Box.Text; pet.Save(); } }, true);
+                sttModel = Entry("STT model", "Optional; leaves default", 184, 522, 172, 22, () => { if (!syncing) { pet.Saved.SttModel = sttModel.Box.Text; pet.Save(); } });
+                sttLanguage = Entry("STT language", "en = English, empty = detect", 184, 555, 172, 22, () => { if (!syncing) { pet.Saved.SttLanguage = sttLanguage.Box.Text; pet.Save(); } });
+                sttApiKey.Box.LostFocus += (_, _) => { if (!syncing) { pet.Saved.SttApiKey = sttApiKey.Box.Text; pet.Save(); } };
+                sttModel.Box.LostFocus += (_, _) => { if (!syncing) { pet.Saved.SttModel = sttModel.Box.Text; pet.Save(); } };
+                sttLanguage.Box.LostFocus += (_, _) => { if (!syncing) { pet.Saved.SttLanguage = sttLanguage.Box.Text; pet.Save(); } };
+                Named("API key", 0, 486);
+                Named("Model", 0, 519);
+                Named("Language", 0, 552);
+                Caption("Cloud providers need an API key; Parakeet runs locally with no key.", 28, 588, 328, 28, MainframeTheme.Faint, 34.0 / 3);
             }
-            Named("Sound set", 0, 488);
-            chimeSet = Picker("Sound set", 184, 491, 172, () => pet.ChimeSetStep, i => pet.SetChimeSet(Chimes.Picked[i]));
+            Named("Sound set", 0, 648);
+            chimeSet = Picker("Sound set", 184, 651, 172, () => pet.ChimeSetStep, i => pet.SetChimeSet(Chimes.Picked[i]));
             chimeSet.Height = 22; chimeSet.Options(ChimeSetNames());
             ToolTip.SetTip(chimeSet, "Which set of chimes she plays");
             AutomationProperties.SetName(chimeSet, "Which set of chimes she plays");
-            chimeVolume = Slider("Chime volume", ChimeVolumeNames, 0, 518, () => pet.ChimeVolumeStep, i => pet.SetChimeVolume((i + 1) * 10), false, () => pet.PreviewChime());
+            chimeVolume = Slider("Chime volume", ChimeVolumeNames, 0, 678, () => pet.ChimeVolumeStep, i => pet.SetChimeVolume((i + 1) * 10), false, () => pet.PreviewChime());
             ToolTip.SetTip(chimeVolume, "How loud her chimes are");
             AutomationProperties.SetName(chimeVolume, "How loud her chimes are");
-            chimeSent = Toggle("Message sent", 0, 546, () => pet.ChimeOn(Chime.Sent), on => pet.SetChime(Chime.Sent, on));
+            chimeSent = Toggle("Message sent", 0, 706, () => pet.ChimeOn(Chime.Sent), on => pet.SetChime(Chime.Sent, on));
             AutomationProperties.SetName(chimeSent, "Message sent. A soft rising tick when your typed message goes to her");
-            chimeHeard = Toggle("Heard you", 0, 574, () => pet.ChimeOn(Chime.Heard), on => pet.SetChime(Chime.Heard, on));
+            chimeHeard = Toggle("Heard you", 0, 734, () => pet.ChimeOn(Chime.Heard), on => pet.SetChime(Chime.Heard, on));
             AutomationProperties.SetName(chimeHeard, "Heard you. A soft falling tick when she's heard you finish talking");
-            chimeListening = Toggle("Listening", 0, 602, () => pet.ChimeOn(Chime.Listening), on => pet.SetChime(Chime.Listening, on));
+            chimeListening = Toggle("Listening", 0, 762, () => pet.ChimeOn(Chime.Listening), on => pet.SetChime(Chime.Listening, on));
             AutomationProperties.SetName(chimeListening, "Listening. Three soft rising ticks when Listen for Capri hears her name and opens her ears");
             readers.Add(() => { bool on = pet.ChimesOn; chimeSet.IsEnabled = chimeVolume.IsEnabled = on; });
-            Section("MOVES", 0, 648);
-            Slider("Wander", Pet.WanderNames, 0, 700, () => pet.Saved.Wander, pet.SetWander);
-            Slider("Sleep", Pet.SleepNames, 0, 728, () => Array.IndexOf(Pet.Sleeps, pet.SleepAfter), i => pet.SetSleepAfter(Pet.Sleeps[i]));
-            Toggle("Dance to music", 0, 784, () => !pet.Saved.NoDance, pet.SetDanceToMusic);
-            Toggle("Glitch in at startup", 0, 812, () => !pet.Saved.NoIntro, pet.SetIntro).Switch = 68;
+            Section("MOVES", 0, 808);
+            Slider("Wander", Pet.WanderNames, 0, 860, () => pet.Saved.Wander, pet.SetWander);
+            Slider("Sleep", Pet.SleepNames, 0, 888, () => Array.IndexOf(Pet.Sleeps, pet.SleepAfter), i => pet.SetSleepAfter(Pet.Sleeps[i]));
+            Toggle("Dance to music", 0, 944, () => !pet.Saved.NoDance, pet.SetDanceToMusic);
+            Toggle("Glitch in at startup", 0, 972, () => !pet.Saved.NoIntro, pet.SetIntro).Switch = 68;
             if (OperatingSystem.IsLinux())
             {
-                Section("KEYS", 0, 854);
-                Key("Set up mouse and keyboard", 28, 881, 328, 22, pet.MainframeSetupInput);
+                Section("KEYS", 0, 1014);
+                Key("Set up mouse and keyboard", 28, 1041, 328, 22, pet.MainframeSetupInput);
             }
-            Section("WEATHER", 0, 944);
-            Toggle("Weather", 0, 968, () => pet.WeatherOn, pet.SetWeather);
-            weatherCity = Entry("Weather city", "Your city, like Sydney, Australia", 28, 999, 244, 22, () => pet.SetWeatherCity(weatherCity.Box.Text));
-            Key("Save", 280, 999, 76, 22, () => pet.SetWeatherCity(weatherCity.Box.Text));
-            Caption("From Open-Meteo, no key. Only the city you type is sent.", 28, 1024, 328, 14, MainframeTheme.Faint, 34.0 / 3);
-            BuildShard(1730);
+            Section("WEATHER", 0, 1104);
+            Toggle("Weather", 0, 1128, () => pet.WeatherOn, pet.SetWeather);
+            weatherCity = Entry("Weather city", "Your city, like Sydney, Australia", 28, 1159, 244, 22, () => pet.SetWeatherCity(weatherCity.Box.Text));
+            Key("Save", 280, 1159, 76, 22, () => pet.SetWeatherCity(weatherCity.Box.Text));
+            Caption("From Open-Meteo, no key. Only the city you type is sent.", 28, 1184, 328, 14, MainframeTheme.Faint, 34.0 / 3);
+            BuildShard(1890);
             if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
             {
-                Section("UNINSTALL", 0, 1830);
-                Key("Uninstall Capri", 28, 1857, 328, 28, OpenUninstall).Accent = MainframeTheme.Hot;
-                Caption("Removes her from this computer. You choose if her memories go too.", 28, 1891, 328, 18, MainframeTheme.Faint, 34.0 / 3).Ellipsis = true;
+                Section("UNINSTALL", 0, 1990);
+                Key("Uninstall Capri", 28, 2017, 328, 28, OpenUninstall).Accent = MainframeTheme.Hot;
+                Caption("Removes her from this computer. You choose if her memories go too.", 28, 2051, 328, 18, MainframeTheme.Faint, 34.0 / 3).Ellipsis = true;
             }
             Section("CAPRI", 380, 58);
             Slider("Size", Pet.SizeNames, 380, 82, () => Nearest(Pet.Sizes, pet.BodySize), i => pet.Resize(Pet.Sizes[i]));
@@ -860,7 +918,7 @@ namespace CapriDesktop
                 customVoice.Text = string.IsNullOrEmpty(pet.MainframeLocalModel) ? "Voice server" : pet.MainframeLocalModel;
                 showHide.Text = pet.Away ? "Show Capri" : "Hide Capri";
                 updateNote.Text = pet.MainframeUpdate;
-                Read(nickname, Brain.Nickname); Read(weatherCity, pet.WeatherCity); Read(custom, pet.Brain.Model); Read(localAddress, pet.Brain.Server); Read(voiceId, pet.Saved.VoiceId);
+                Read(nickname, Brain.Nickname); Read(weatherCity, pet.WeatherCity); Read(custom, pet.Brain.Model); Read(localAddress, pet.Brain.Server); Read(voiceId, pet.Saved.VoiceId); Read(sttApiKey, pet.Saved.SttApiKey); Read(sttModel, pet.Saved.SttModel); Read(sttLanguage, pet.Saved.SttLanguage);
                 more.Text = paged || modded ? "Back" : "Settings"; advanced.Text = pet.Saved.AdvancedSettings ? "Simple Settings" : "Advanced Settings";
                 string next = paged + "|" + modded + "|" + pet.Saved.AdvancedSettings + "|" + Pet.FrameSize(pet.Saved.MainframeSize) + "|" + pet.MainframeBrainProviderId + "|" + pet.MainframeVoiceMode + "|" + (pet.MainframeVoiceKey != null) + "|" + Expanded + "|" + pet.MainframeInputSetup + "|" + pet.NvidiaBrain + "|" + pet.MainframeNoAi;
                 if (layout != next) { layout = next; ArrangePage(); }
@@ -964,8 +1022,8 @@ namespace CapriDesktop
                     if (!right && HearsHere) folded = With(folded, EarsBand);
                     if (simple && In(anchor, folded)) show = false;
                     int[][] missing = right ? MissingRight : MissingLeft;
-                    if (!right && inputSetup) missing = new[] { new[] { 428, 648 }, new[] { 672, 700 }, new[] { 756, 784 }, new[] { 910, 940 }, new[] { 1040, 1121 }, new[] { 1150, 1314 }, new[] { 1342, 1728 } };
-                    if (!right && !inputSetup && anchor >= 854 && anchor < 910) show = false;
+                    if (!right && inputSetup) missing = new[] { new[] { 428, 808 }, new[] { 832, 860 }, new[] { 916, 944 }, new[] { 1070, 1100 }, new[] { 1200, 1281 }, new[] { 1310, 1474 }, new[] { 1502, 1888 } };
+                    if (!right && !inputSetup && anchor >= 1014 && anchor < 1070) show = false;
                     // Her ears rows sit at the top of the left gap, so on Mac and Linux the gap starts below them.
                     if (!right && HearsHere) missing = Array.ConvertAll(missing, band => band[0] == EarsBand[0] ? new[] { ChimeBand[1], band[1] } : band);
                     y = Lift(anchor, missing, folded, simple) - (control is NeonHead ? 5 : 0);

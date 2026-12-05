@@ -29,6 +29,10 @@ namespace CapriDesktop
         [DataMember] internal string Language;
         [DataMember] internal string ReplyLanguage;
         [DataMember] internal string Ears;
+        [DataMember] internal string SttProvider;
+        [DataMember] internal string SttApiKey;
+        [DataMember] internal string SttModel;
+        [DataMember] internal string SttLanguage;
         [DataMember] internal string Nickname;
         [DataMember] internal int Replies;
         [DataMember] internal int FirstRunStep;
@@ -924,7 +928,7 @@ namespace CapriDesktop
         {
             this.desktop = desktop;
             folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Capri");
-            if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && Program.Smoke == null) Listen = new Ears(folder, () => Saved.Ears, () => TheirLanguage).Listen;
+            if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && Program.Smoke == null) Listen = new Ears(folder, () => Saved.Ears, () => TheirLanguage, () => Saved.SttProvider, () => Saved.SttApiKey, () => Saved.SttModel, () => Saved.SttLanguage).Listen;
             HearingInstalled = delegate { return Ears.Models(EarsFolder).Count > 0; };
             HearingTapRun = Program.Smoke == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) ? HearingTap.Run : delegate(Action<double> level, CancellationToken stop) { return Task.CompletedTask; };
             fresh = Program.Smoke == null && !File.Exists(Path.Combine(folder, "cross.json"));
@@ -7405,6 +7409,13 @@ namespace CapriDesktop
         internal void SetEars(string name)
         {
             Saved.Ears = name == "Auto" ? null : name;
+            Save();
+            Sync();
+        }
+
+        internal void SetSttProvider(string name)
+        {
+            Saved.SttProvider = name == "Local Parakeet" ? null : name;
             Save();
             Sync();
         }

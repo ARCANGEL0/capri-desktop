@@ -244,7 +244,7 @@ static class E7Probe
         object talk = Get(pet,"Talk"), pill = Get(talk,"Pill");
         var model = Directory.CreateDirectory(Path.Combine((string)Get(pet,"EarsFolder"), "any-language"));
         foreach (string name in new[]{"tokens.txt","encoder.onnx","decoder.onnx","joiner.onnx"}) File.WriteAllText(Path.Combine(model.FullName,name),"fixture");
-        object ears = Create("Ears", model.Parent.Parent.FullName, (Func<string>)(() => null), (Func<string>)(() => "English"));
+        object ears = Create("Ears", model.Parent.Parent.FullName, (Func<string>)(() => null), (Func<string>)(() => "English"), null, null, null, null);
         var listen = (Func<Action,CancellationToken,Task<string>>)GetDelegate(ears,"Listen",typeof(Func<Action,CancellationToken,Task<string>>));
         Set(pet,"Listen",listen);
         string config = Path.Combine(model.Parent.Parent.FullName,"cross.json");

@@ -6,10 +6,13 @@ using System.Diagnostics;
 using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
+using System.Net.Http;
 
 namespace CapriDesktop
 {
@@ -26,11 +29,37 @@ namespace CapriDesktop
         private static readonly string[] European = { "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk" };
         private static readonly string[] SenseVoice = { "zh", "en", "ja", "ko", "yue" };
         private readonly string folder;
-        private readonly Func<string> chosen, spoken;
+        private readonly Func<string> chosen, spoken, sttProvider, sttApiKey, sttModel, sttLanguage;
 
-        internal Ears(string data, Func<string> chosen, Func<string> spoken = null) { folder = Path.Combine(data, "ears"); this.chosen = chosen; this.spoken = spoken; }
+        internal Ears(string data, Func<string> chosen, Func<string> spoken = null, Func<string> sttProvider = null, Func<string> sttApiKey = null, Func<string> sttModel = null, Func<string> sttLanguage = null) { folder = Path.Combine(data, "ears"); this.chosen = chosen; this.spoken = spoken; this.sttProvider = sttProvider; this.sttApiKey = sttApiKey; this.sttModel = sttModel; this.sttLanguage = sttLanguage; }
 
         internal async Task<string> Listen(Action decoding, CancellationToken stop)
+        {
+            stop.ThrowIfCancellationRequested();
+            string provider = sttProvider == null ? null : ProviderId(sttProvider());
+            if (string.IsNullOrEmpty(provider) || provider == "parakeet")
+            {
+                return await LocalListen(decoding, stop);
+            }
+            return await CloudListen(decoding, stop, provider);
+        }
+
+        // Turns what was picked in Mainframe into a provider id. Auto and Local Parakeet both mean her local ears.
+        private static string ProviderId(string value)
+        {
+            string text = (value ?? "").Trim();
+            switch (text.ToLowerInvariant())
+            {
+                case "auto": case "parakeet": case "local parakeet": return "parakeet";
+                case "deepgraph": case "deepgram": return "deepgram";
+                case "together ai": return "together";
+                case "hugging face": return "huggingface";
+                case "arc.xapi": return "arcxapi";
+                default: return text.ToLowerInvariant();
+            }
+        }
+
+        private async Task<string> LocalListen(Action decoding, CancellationToken stop)
         {
             stop.ThrowIfCancellationRequested();
             bool mac = OperatingSystem.IsMacOS();
@@ -50,7 +79,7 @@ namespace CapriDesktop
             stop.ThrowIfCancellationRequested();
             decoding();
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            limit.CancelAfter(TimeSpan.FromSeconds(30));
+            limit.CancelAfter(TimeSpan.FromSeconds(120));
             string spare = null;
             try
             {
@@ -99,6 +128,234 @@ namespace CapriDesktop
                 if (spare != null)
                     try { File.Delete(spare); }
                     catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { }
+            }
+        }
+
+        // Records the line the same way local hearing does, then sends it to the chosen cloud provider as a
+        // WAV clip. A failed request throws with the provider's own error, which TALK shows.
+        private async Task<string> CloudListen(Action decoding, CancellationToken stop, string provider)
+        {
+            stop.ThrowIfCancellationRequested();
+            bool mac = OperatingSystem.IsMacOS();
+            string mic = mac ? Beside(MacRecorder) : Find(Recorder);
+            if (mic == null) throw new IOException(mac ? "My mic helper is missing from this build. Reinstall Capri so I can hear you." : "Install parec (PulseAudio tools) so I can hear your mic.");
+
+            short[] samples = await Record(mic, mac, stop).ConfigureAwait(false);
+            if (samples.Length == 0) return "";
+            stop.ThrowIfCancellationRequested();
+            decoding();
+
+            byte[] wav = Voice.Wave(samples, Rate);
+            string language = sttLanguage == null ? null : sttLanguage();
+            if (string.IsNullOrWhiteSpace(language))
+            {
+                string speaks = (spoken == null ? Brain.Language : spoken()) ?? "English";
+                language = Brain.LanguageCode(speaks);
+            }
+
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+            string apiKey = sttApiKey == null ? null : sttApiKey();
+            if (!string.IsNullOrWhiteSpace(apiKey))
+            {
+                switch (provider)
+                {
+                    case "openai": client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey.Trim()); break;
+                    case "groq": client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey.Trim()); break;
+                    case "mistral": client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey.Trim()); break;
+                    case "together": client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey.Trim()); break;
+                    case "lemonfox": client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey.Trim()); break;
+                    case "arcxapi": client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey.Trim()); break;
+                    case "deepgram": client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Token", apiKey.Trim()); break;
+                    case "elevenlabs": client.DefaultRequestHeaders.Add("xi-api-key", apiKey.Trim()); break;
+                    case "huggingface": client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey.Trim()); break;
+                    case "assemblyai": client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey.Trim()); break;
+                    case "gladia": client.DefaultRequestHeaders.Add("x-gladia-key", apiKey.Trim()); break;
+                    case "speechmatics": client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey.Trim()); break;
+                }
+            }
+
+            string model = sttModel == null ? null : sttModel();
+            model = string.IsNullOrWhiteSpace(model) ? DefaultModel(provider) : model;
+            string text;
+            switch (provider)
+            {
+                case "openai": text = await OpenAiStyle(client, "https://api.openai.com/v1/audio/transcriptions", wav, language, model); break;
+                case "groq": text = await OpenAiStyle(client, "https://api.groq.com/openai/v1/audio/transcriptions", wav, language, model); break;
+                case "mistral": text = await OpenAiStyle(client, "https://api.mistral.ai/v1/audio/transcriptions", wav, language, model); break;
+                case "together": text = await OpenAiStyle(client, "https://api.together.xyz/v1/audio/transcriptions", wav, language, model); break;
+                case "lemonfox": text = await OpenAiStyle(client, "https://api.lemonfox.ai/v1/audio/transcriptions", wav, language, model); break;
+                case "arcxapi": text = await OpenAiStyle(client, "https://api.arcangelo.net/stt", wav, language, model); break;
+                case "deepgram": text = await Deepgram(client, wav, language, model); break;
+                case "elevenlabs": text = await ElevenLabs(client, wav, language, model); break;
+                case "huggingface": text = await HuggingFace(client, wav, model); break;
+                case "assemblyai": text = await AssemblyAi(client, wav, language, model); break;
+                case "gladia": text = await Gladia(client, wav, language); break;
+                case "speechmatics": text = await Speechmatics(client, wav, language, model); break;
+                default: throw new IOException("Unknown speech-to-text provider: " + provider);
+            }
+            return Regex.Replace(text, @"\s+", " ").Trim();
+        }
+
+        private async Task<string> OpenAiStyle(HttpClient client, string url, byte[] wav, string language, string model)
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(wav, 0, wav.Length), "file", "voice.wav");
+            form.Add(new StringContent(model), "model");
+            form.Add(new StringContent(language), "language");
+            form.Add(new StringContent("json"), "response_format");
+            using var res = await client.PostAsync(url, form);
+            string body = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode) throw new IOException(res.StatusCode + " " + body);
+            using JsonDocument doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("text", out var t) ? t.GetString() : "";
+        }
+
+        private async Task<string> Deepgram(HttpClient client, byte[] wav, string language, string model)
+        {
+            var q = new System.Collections.Generic.Dictionary<string, string> { { "model", model }, { "smart_format", "true" } };
+            if (!string.IsNullOrWhiteSpace(language)) q["language"] = language; else q["detect_language"] = "true";
+            var qs = new FormUrlEncodedContent(q);
+            string url = "https://api.deepgram.com/v1/listen?" + qs;
+            using var content = new ByteArrayContent(wav);
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("audio/wav");
+            using var res = await client.PostAsync(url, content);
+            string body = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode) throw new IOException(res.StatusCode + " " + body);
+            using JsonDocument doc = JsonDocument.Parse(body);
+            return doc.RootElement.GetProperty("results").GetProperty("channels")[0].GetProperty("alternatives")[0].GetProperty("transcript").GetString();
+        }
+
+        private async Task<string> ElevenLabs(HttpClient client, byte[] wav, string language, string model)
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(wav, 0, wav.Length), "file", "voice.wav");
+            form.Add(new StringContent(model), "model_id");
+            form.Add(new StringContent(language), "language_code");
+            using var res = await client.PostAsync("https://api.elevenlabs.io/v1/speech-to-text", form);
+            string body = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode) throw new IOException(res.StatusCode + " " + body);
+            using JsonDocument doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("text", out var t) ? t.GetString() : "";
+        }
+
+        private async Task<string> HuggingFace(HttpClient client, byte[] wav, string model)
+        {
+            using var content = new ByteArrayContent(wav);
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("audio/wav");
+            using var res = await client.PostAsync("https://router.huggingface.co/hf-inference/models/" + model, content);
+            string body = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode) throw new IOException(res.StatusCode + " " + body);
+            using JsonDocument doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("text", out var t) ? t.GetString() : "";
+        }
+
+        private async Task<string> AssemblyAi(HttpClient client, byte[] wav, string language, string model)
+        {
+            using var content = new ByteArrayContent(wav);
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("audio/wav");
+            using var up = await client.PostAsync("https://api.assemblyai.com/v2/upload", content);
+            string upBody = await up.Content.ReadAsStringAsync();
+            if (!up.IsSuccessStatusCode) throw new IOException(up.StatusCode + " " + upBody);
+            using JsonDocument upDoc = JsonDocument.Parse(upBody);
+            string uploadUrl = upDoc.RootElement.GetProperty("upload_url").GetString();
+
+            var jobBody = new StringContent("{\"audio_url\":\"" + uploadUrl + "\"" + (string.IsNullOrWhiteSpace(model) ? "" : ",\"speech_model\":\"" + model + "\"") + (string.IsNullOrWhiteSpace(language) ? ",\"language_detection\":true" : ",\"language_code\":\"" + language + "\"") + "}", Encoding.UTF8, "application/json");
+            using var jobRes = await client.PostAsync("https://api.assemblyai.com/v2/transcript", jobBody);
+            string jobBodyText = await jobRes.Content.ReadAsStringAsync();
+            if (!jobRes.IsSuccessStatusCode) throw new IOException(jobRes.StatusCode + " " + jobBodyText);
+            using JsonDocument jobDoc = JsonDocument.Parse(jobBodyText);
+            string jobId = jobDoc.RootElement.GetProperty("id").GetString();
+
+            for (int i = 0; i < 120; i++)
+            {
+                await Task.Delay(1000);
+                using var poll = await client.GetAsync("https://api.assemblyai.com/v2/transcript/" + jobId);
+                string pollBody = await poll.Content.ReadAsStringAsync();
+                if (!poll.IsSuccessStatusCode) throw new IOException(poll.StatusCode + " " + pollBody);
+                using JsonDocument pollDoc = JsonDocument.Parse(pollBody);
+                string status = pollDoc.RootElement.GetProperty("status").GetString();
+                if (status == "error") throw new IOException("AssemblyAI: " + pollDoc.RootElement.GetProperty("error").GetString());
+                if (status == "completed") return pollDoc.RootElement.TryGetProperty("text", out var t) ? t.GetString() : "";
+            }
+            throw new IOException("AssemblyAI: transcription took too long.");
+        }
+
+        private async Task<string> Gladia(HttpClient client, byte[] wav, string language)
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(wav, 0, wav.Length), "audio", "voice.wav");
+            using var up = await client.PostAsync("https://api.gladia.io/v2/upload", form);
+            string upBody = await up.Content.ReadAsStringAsync();
+            if (!up.IsSuccessStatusCode) throw new IOException(up.StatusCode + " " + upBody);
+            using JsonDocument upDoc = JsonDocument.Parse(upBody);
+            string audioUrl = upDoc.RootElement.GetProperty("audio_url").GetString();
+
+            var cfg = new StringContent("{\"audio_url\":\"" + audioUrl + "\"" + (string.IsNullOrWhiteSpace(language) ? "" : ",\"language_config\":{\"languages\":[\"" + language + "\"],\"code_switching\":false}") + "}", Encoding.UTF8, "application/json");
+            using var jobRes = await client.PostAsync("https://api.gladia.io/v2/pre-recorded", cfg);
+            string jobBody = await jobRes.Content.ReadAsStringAsync();
+            if (!jobRes.IsSuccessStatusCode) throw new IOException(jobRes.StatusCode + " " + jobBody);
+            using JsonDocument jobDoc = JsonDocument.Parse(jobBody);
+            string jobId = jobDoc.RootElement.GetProperty("id").GetString();
+
+            for (int i = 0; i < 120; i++)
+            {
+                await Task.Delay(1000);
+                using var poll = await client.GetAsync("https://api.gladia.io/v2/pre-recorded/" + jobId);
+                string pollBody = await poll.Content.ReadAsStringAsync();
+                if (!poll.IsSuccessStatusCode) throw new IOException(poll.StatusCode + " " + pollBody);
+                using JsonDocument pollDoc = JsonDocument.Parse(pollBody);
+                string status = pollDoc.RootElement.GetProperty("status").GetString();
+                if (status == "error") throw new IOException("Gladia: " + pollDoc.RootElement.GetProperty("error_code").GetString());
+                if (status == "done") return pollDoc.RootElement.GetProperty("result").GetProperty("transcription").GetProperty("full_transcript").GetString();
+            }
+            throw new IOException("Gladia: transcription took too long.");
+        }
+
+        private async Task<string> Speechmatics(HttpClient client, byte[] wav, string language, string model)
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(wav, 0, wav.Length), "data_file", "voice.wav");
+            string config = "{\"type\":\"transcription\",\"transcription_config\":{\"language\":\"" + (string.IsNullOrWhiteSpace(language) ? "en" : language) + "\",\"operating_point\":\"" + model + "\"}}";
+            form.Add(new StringContent(config), "config");
+            using var jobRes = await client.PostAsync("https://asr.api.speechmatics.com/v2/jobs", form);
+            string jobBody = await jobRes.Content.ReadAsStringAsync();
+            if (!jobRes.IsSuccessStatusCode) throw new IOException(jobRes.StatusCode + " " + jobBody);
+            using JsonDocument jobDoc = JsonDocument.Parse(jobBody);
+            string jobId = jobDoc.RootElement.GetProperty("id").GetString();
+
+            for (int i = 0; i < 120; i++)
+            {
+                await Task.Delay(1000);
+                using var poll = await client.GetAsync("https://asr.api.speechmatics.com/v2/jobs/" + jobId);
+                string pollBody = await poll.Content.ReadAsStringAsync();
+                if (!poll.IsSuccessStatusCode) throw new IOException(poll.StatusCode + " " + pollBody);
+                using JsonDocument pollDoc = JsonDocument.Parse(pollBody);
+                string status = pollDoc.RootElement.GetProperty("job").GetProperty("status").GetString();
+                if (status == "rejected" || status == "deleted") throw new IOException("Speechmatics: job " + status);
+                if (status == "done") break;
+            }
+            using var tr = await client.GetAsync("https://asr.api.speechmatics.com/v2/jobs/" + jobId + "/transcript?format=txt");
+            return await tr.Content.ReadAsStringAsync();
+        }
+
+        // The model each provider uses when the model field in Mainframe is left empty.
+        private static string DefaultModel(string provider)
+        {
+            switch (provider)
+            {
+                case "openai": return "gpt-4o-mini-transcribe";
+                case "groq": return "whisper-large-v3-turbo";
+                case "deepgram": return "nova-3";
+                case "elevenlabs": return "scribe_v1";
+                case "mistral": return "voxtral-mini-latest";
+                case "together": return "openai/whisper-large-v3";
+                case "huggingface": return "openai/whisper-large-v3-turbo";
+                case "lemonfox": return "whisper-1";
+                case "assemblyai": return "universal";
+                case "gladia": return "";
+                case "speechmatics": return "enhanced";
+                case "arcxapi": return "g2-stt";
+                default: return "";
             }
         }
 
