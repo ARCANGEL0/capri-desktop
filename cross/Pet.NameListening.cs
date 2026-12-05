@@ -15,6 +15,7 @@ namespace CapriDesktop
         [DataMember] internal bool ListenCapri;
         [DataMember] internal bool ListenCapriHold;
         [DataMember] internal string ListenCapriHoldContext;
+        [DataMember] internal string[] NameAliases;
     }
 
     internal static class NameListeningText
@@ -67,7 +68,9 @@ namespace CapriDesktop
         private NameContext nameContext;
         private Task nameLifetime = Task.CompletedTask;
         private long nameEpoch;
-        private bool nameStopped = true, nameStartup, nameClosed, nameChecking, nameStarting;
+        private bool nameStopped = true, nameStartup, nameClosed, nameChecking, nameStarting, nameChoosing;
+        private bool nameBarPaused;
+        private double nameHeardAt = double.NegativeInfinity;
         // Her current stopped state was caused by the lock, so only a detected unlock may bring her back.
         private bool nameLockPaused;
         // A manual activation still owes its "can't always tell" note, shown only once she really begins capture.
@@ -97,7 +100,7 @@ namespace CapriDesktop
         internal static bool NameBarredByLock() => LockedForNameListening() == true;
         private bool NameBarred => NameBarredAt(LockedForNameListening());
         // The tick takes one lock read and passes it here, so its observation and its stop branch can never disagree.
-        private bool NameBarredAt(bool? locked) => nameClosed || quitting || away || Hushed || Asleep || Listening ||
+        private bool NameBarredAt(bool? locked) => nameClosed || quitting || away || Hushed || Listening || teaching ||
             Talk?.Typer.Secret == true || locked == true;
 
         private NameContext CaptureNameContext() => new NameContext(Brain.Provider, Brain.Model, Brain.Remote,
@@ -135,6 +138,7 @@ namespace CapriDesktop
         private void InitializeNameListening()
         {
             SpeechAudio.BeforePlayback += GateNamePlayback;
+            RefreshMicrophones();
             if (OperatingSystem.IsMacOS())
             {
                 Voice.Playback = wav =>
@@ -346,6 +350,12 @@ namespace CapriDesktop
             NotifySettings();
         }
 
+        private string NameBarStatus()
+        {
+            return Listening ? "TALK owns the microphone. Name listening resumes when TALK finishes."
+                : "Name listening paused. It resumes when Capri is awake and unmuted.";
+        }
+
         private void StopNameListening(string status = "Name listening stopped. Turn Listen for Capri on to resume.")
         {
             nameEpoch++;
@@ -353,6 +363,7 @@ namespace CapriDesktop
             nameStarting = false;
             nameStartup = false;
             nameLockPaused = false;
+            nameBarPaused = false;
             nameEars.Stop();
             SetNameStatus(status);
         }
@@ -375,7 +386,8 @@ namespace CapriDesktop
                     return;
                 }
                 nameActivationNote = false;
-                SetNameStatus(Listening ? "Finish TALK, then turn Listen for Capri off and on." : "Name listening paused. Unmute and wake Capri, then turn Listen for Capri off and on.");
+                nameBarPaused = true;
+                SetNameStatus(NameBarStatus());
                 return;
             }
             NameContext captured = CaptureNameContext();
@@ -399,6 +411,10 @@ namespace CapriDesktop
                     if (string.IsNullOrWhiteSpace(captured.Python) || string.IsNullOrWhiteSpace(captured.Manifest) ||
                         !File.Exists(captured.Python) || !File.Exists(captured.Manifest))
                         throw new InvalidOperationException("Set up the local Moonshine decoder before enabling name listening.");
+                    // The saved mic is gone, or another device now has its node name, so she picks again.
+                    if (OperatingSystem.IsLinux() && Program.Smoke == null &&
+                        !System.Linq.Enumerable.Any(ReadMicrophones(), m => m.Node == captured.Source && m.Fingerprint == captured.Fingerprint))
+                        throw new MicrophoneMoved();
                     return NameIdentity(captured);
                 });
                 if (ticket != nameEpoch || nameStopped) return;
@@ -416,7 +432,13 @@ namespace CapriDesktop
                         nameLockPaused = true;
                         return;
                     }
-                    StopNameListening("The listening context changed during startup. Re-enable Listen for Capri.");
+                    if (contextChanged)
+                    {
+                        StopNameListening("The listening context changed during startup. Re-enable Listen for Capri.");
+                        return;
+                    }
+                    StopNameListening(NameBarStatus());
+                    nameBarPaused = true;
                     return;
                 }
                 nameContext = captured;
@@ -425,7 +447,16 @@ namespace CapriDesktop
                 nameLifetime = nameEars.Start(captured.Python, captured.Manifest, NameState(),
                     status => Dispatcher.UIThread.Post(() => { if (ticket == nameEpoch && !nameStopped) SetNameStatus(status); }),
                     transcript => ValidateNameFinal(ticket, captured, identity, transcript),
-                    error => Dispatcher.UIThread.Post(() => { if (ticket == nameEpoch) StopNameListening(error); }));
+                    error => Dispatcher.UIThread.Post(() => { if (ticket == nameEpoch) StopNameListening(error); }), Saved.NameAliases);
+            }
+            catch (MicrophoneMoved)
+            {
+                if (ticket != nameEpoch) return;
+                nameStarting = false;
+                Saved.MicrophoneNode = null;
+                Saved.MicrophoneFingerprint = null;
+                Save();
+                StartNameListening();
             }
             catch (Exception error)
             {
@@ -435,44 +466,32 @@ namespace CapriDesktop
             finally { if (ticket == nameEpoch) nameStarting = false; }
         }
 
+        // Listen for Capri picks its mic the same way INPUT does, so nobody has to choose one in chat.
         private void ChooseNameMicrophone()
         {
             if (OperatingSystem.IsMacOS()) { ChooseMacNameMicrophone(); return; }
             long ticket = nameEpoch;
-            Talk.Answer("(microphone)", "Checking available physical microphones…");
+            nameChoosing = true;
+            SetNameStatus("Finding your microphone…");
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
                 try
                 {
-                    byte[] inventory = ComputerProcess.Bytes("/usr/bin/pw-dump", Array.Empty<string>(), System.Threading.CancellationToken.None, 5000, 4 * 1024 * 1024);
-                    System.Diagnostics.ProcessStartInfo info = ComputerProcess.Start("/usr/bin/python3", new[] { System.IO.Path.Combine(AppContext.BaseDirectory, "bridge/speech/sources.py") });
-                    using System.Diagnostics.Process filter = System.Diagnostics.Process.Start(info);
-                    using System.Threading.CancellationTokenSource timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
-                    using System.Threading.CancellationTokenRegistration abort = timeout.Token.Register(() => Bridge.Kill(filter));
-                    var read = filter.StandardOutput.ReadToEndAsync();
-                    var errors = filter.StandardError.ReadToEndAsync();
-                    filter.StandardInput.BaseStream.Write(inventory); filter.StandardInput.Close();
-                    filter.WaitForExit();
-                    if (filter.ExitCode != 0) throw new InvalidOperationException("Microphone inventory could not be verified.");
-                    using System.Text.Json.JsonDocument rows = System.Text.Json.JsonDocument.Parse(read.GetAwaiter().GetResult());
-                    var choices = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Take(System.Linq.Enumerable.Select(rows.RootElement.EnumerateArray(), row => row.Clone()), 8));
+                    MicChoice[] mics = ReadMicrophones();
                     Dispatcher.UIThread.Post(() =>
                     {
+                        nameChoosing = false;
                         if (ticket != nameEpoch || !Saved.ListenCapri) return;
-                        if (choices.Length == 0) { Talk.Answer("(microphone)", "No physical microphone is available."); return; }
-                        string prompt = "Choose a microphone near you for Listen for Capri by number.\n";
-                        for (int i = 0; i < choices.Length; i++) prompt += (i + 1) + ": " + choices[i].GetProperty("description").GetString() + "\n";
-                        Talk.AskFor("(microphone)", prompt, selected =>
-                        {
-                            if (ticket != nameEpoch || !Saved.ListenCapri) return;
-                            if (!int.TryParse(selected, out int index) || index < 1 || index > choices.Length) { Talk.Answer("(microphone)", "No microphone selected. Turn Listen for Capri on to choose again."); return; }
-                            Saved.MicrophoneNode = choices[index - 1].GetProperty("node").GetString();
-                            Saved.MicrophoneFingerprint = choices[index - 1].GetProperty("fingerprint").GetString();
-                            Save(); StartNameListening();
-                        });
+                        ApplyMicrophones(mics);
+                        MicChoice pick = ResolveMicrophone(mics);
+                        if (pick == null) { StopNameListening("No physical microphone is available."); return; }
+                        Saved.MicrophoneNode = pick.Node;
+                        Saved.MicrophoneFingerprint = pick.Fingerprint;
+                        Save();
+                        StartNameListening();
                     });
                 }
-                catch (Exception error) { Dispatcher.UIThread.Post(() => { if (ticket == nameEpoch && Saved.ListenCapri) Talk.Answer("(microphone)", error.Message); }); }
+                catch (Exception error) { Dispatcher.UIThread.Post(() => { nameChoosing = false; if (ticket == nameEpoch && Saved.ListenCapri) StopNameListening(error.Message); }); }
             });
         }
 
@@ -555,6 +574,8 @@ namespace CapriDesktop
 
         internal void NameLineAccepted(string text)
         {
+            nameHeardAt = Now;
+            if (Asleep) Wake();
             // Her name on its own is the cue to go ahead, decided exactly as the Python gate decides it, so a line it
             // accepts as name-only never counts as a request. A line that carries one plays Heard you, like Windows.
             if (NameListeningText.NameAlone(text)) { Chimes.Play(Chime.Listening); return; }
@@ -571,11 +592,34 @@ namespace CapriDesktop
             DropNameHoldForChangedContext();
             // ONE read per tick: it feeds the observation, the startup probe and the stop branch, so they can never disagree.
             bool? locked = OperatingSystem.IsLinux() ? Pet.LockedForNameListening() : null;
-            if (nameStartup && opened && locked != true)
+            if (nameStartup && opened && locked != true && !NameBarredAt(locked))
             { nameStartup = false; StartNameListeningFromHold(); }
             // A held state must keep reading the lock, or an unlock could never be seen.
             if (OperatingSystem.IsLinux() && Saved.ListenCapri) ObserveNameLock(locked);
-            if (nameStopped) return;
+            if (nameStopped)
+            {
+                if (nameBarPaused && nameContext != null && !SameNameContext(nameContext))
+                {
+                    nameBarPaused = false;
+                    SetNameStatus("The listening context changed. Turn Listen for Capri off and on to resume.");
+                    return;
+                }
+                if (nameBarPaused && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked) &&
+                    (nameContext == null || SameNameContext(nameContext)))
+                {
+                    nameBarPaused = false;
+                    StartNameListening();
+                    return;
+                }
+                // While Listen for Capri is on and nothing bars her, she keeps trying to start the decoder, so a blip
+                // from the mic or a failed start doesn't leave her deaf.
+                if (!nameChoosing && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked) &&
+                    (nameContext == null || SameNameContext(nameContext)))
+                {
+                    StartNameListening();
+                }
+                return;
+            }
             if (NameBarredAt(locked) || nameContext != null && !SameNameContext(nameContext))
             {
                 // A changed context outranks the lock: it was already dropped above, so this is never a lock pause.
@@ -588,10 +632,24 @@ namespace CapriDesktop
                     nameLockPaused = true;
                     return;
                 }
-                StopNameListening("Name listening stopped after a state change. Turn Listen for Capri off and on to resume.");
+                if (contextChanged)
+                {
+                    StopNameListening("Name listening stopped after a state change. Turn Listen for Capri off and on to resume.");
+                    return;
+                }
+                StopNameListening(NameBarStatus());
+                nameBarPaused = true;
                 return;
             }
-            if (nameStarting || !nameEars.Active) return;
+            if (nameStarting || !nameEars.Active)
+            {
+                if (!nameStarting && !nameChoosing && !nameStopped && Saved.ListenCapri && !NameBarredAt(locked) &&
+                    (nameContext == null || SameNameContext(nameContext)))
+                {
+                    StartNameListening();
+                }
+                return;
+            }
             // The decoder's barred flag must be the same lock answer this tick already acted on, never a second read.
             nameEars.Update(NameState(locked));
             if (nameChecking || Now < nextNameIdentityCheck) return;

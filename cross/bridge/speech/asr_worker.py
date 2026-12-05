@@ -50,12 +50,13 @@ class Decoder:
         from moonshine_voice.moonshine_api import ModelArch
         self.np = np
         self.manifest = manifest
+        # A keyterm boost of 5 is as far as it helps. At 6 she starts hearing "Capri" in videos and music.
         self.transcriber = Transcriber(
             manifest["moonshine"]["model_dir"], ModelArch.TINY_STREAMING,
             update_interval=0.16,
             options={"ort_providers": "cpu", "vad_window_duration": 0.35,
                      "vad_max_segment_duration": 15.0, "log_output_text": False,
-                     "keyterms": "Capri,terminal,fastfetch,YouTube", "keyterm_boost": 2.0})
+                     "keyterms": "Capri,Hey Capri,terminal,fastfetch,YouTube", "keyterm_boost": 5.0})
         self.stream = None
         self.session_id = ""
         self.serial = 0
@@ -198,7 +199,7 @@ def main():
         emit("ready", backend="moonshine-tiny-streaming-en", cpu_affinity=sorted(os.sched_getaffinity(0)) if sys.platform == 'linux' else [],
              code_revision=manifest["moonshine"]["source_revision"],
              weight_revision=manifest["moonshine"]["weight_revision"], wake_phrase="Hey Jarvis",
-             keyterms=["Capri", "terminal", "fastfetch", "YouTube"], keyterm_boost=2.0,
+             keyterms=["Capri", "Hey Capri", "terminal", "fastfetch", "YouTube"], keyterm_boost=5.0,
              native_ort_mode="single-thread sequential", thread_audit=decoder.verify_thread_affinity())
         while True:
             raw = sys.stdin.buffer.readline(MAX_MESSAGE + 1)

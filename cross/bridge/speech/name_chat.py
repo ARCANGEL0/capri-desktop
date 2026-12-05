@@ -9,6 +9,24 @@ import unicodedata
 
 NAME = re.compile(r"(?<!\w)capri(?!\w)", re.IGNORECASE)
 GREETING = re.compile(r"hey|hi|hiya|hello|yo|ok|okay|oi|um|uh", re.IGNORECASE)
+ALIAS = re.compile(r"[a-z][a-z']{1,31}")
+
+
+def aliases(value):
+    if value is None:
+        return ()
+    if not isinstance(value, list) or len(value) > 8 or any(type(word) is not str or not ALIAS.fullmatch(word) or word == 'capri' for word in value):
+        raise ValueError('Invalid name aliases')
+    return tuple(value)
+
+
+# A taught alias only stands in for Capri right after a greeting, so "hey company" wakes her
+# but "the company" in a video doesn't.
+def with_aliases(text, known):
+    if not known:
+        return text
+    pattern = re.compile(r"^(\W*(?:" + GREETING.pattern + r")\W+)(?:" + "|".join(map(re.escape, known)) + r")(?!\w)", re.IGNORECASE)
+    return pattern.sub(lambda match: match.group(1) + 'Capri', text, count=1)
 
 
 def name_alone(text):

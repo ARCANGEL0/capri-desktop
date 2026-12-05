@@ -19,7 +19,7 @@ if sys.platform == 'darwin':
     sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
 
 from listen import message, parent_guard, verified_microphone
-from name_chat import NameChat
+from name_chat import NameChat, aliases, with_aliases
 
 
 async def stdin_reader():
@@ -71,10 +71,11 @@ class LocalDecoder:
 
 class NameListener:
     def __init__(self, config, reader, *, clock=time.monotonic, write=None, microphone_check=None):
-        if not isinstance(config, dict) or set(config) != {'source', 'fingerprint', 'manifest', 'generation', 'context'}:
+        if not isinstance(config, dict) or set(config) - {'aliases'} != {'source', 'fingerprint', 'manifest', 'generation', 'context'}:
             raise ValueError('Invalid name-listening configuration')
         self.source, self.fingerprint, self.manifest = config['source'], config['fingerprint'], config['manifest']
         self.authority = revision(config['generation'])
+        self.aliases = aliases(config.get('aliases'))
         self.reader, self.clock = reader, clock
         self.verify_microphone = microphone_check or verified_microphone
         self.policy = NameChat(clock)
@@ -216,7 +217,8 @@ class NameListener:
                 else:
                     if utterance not in self.policy.started:
                         self.policy.speech_started(utterance, self.began(event, base_time, base_sample))
-                    accepted = self.policy.final(utterance, event.get('text'))
+                    text = event.get('text')
+                    accepted = self.policy.final(utterance, with_aliases(text, self.aliases) if isinstance(text, str) else text)
                     if accepted is not None:
                         # Do not submit an utterance after a hot-swapped node has
                         # reused the selected name. Periodic inventory alone has

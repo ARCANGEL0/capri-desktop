@@ -23,8 +23,8 @@ namespace CapriDesktop
         internal const string TestSilent = "No sound reached the mic test";
         internal const string MicFailed = "Mic failed: ";
         internal const string EarsFailed = "Her ears failed: ";
-        internal const string Tip = "She hears one line at a time through TALK, using your default mic. This line says when her ears aren't installed, when the mic fails, or when sound comes back without words. Test mic listens for up to 10 seconds; Type instead opens her type box. Pick your microphone in your system sound settings, because she can't switch it here.";
-        internal const string TestTip = "Listens to your default mic for up to 10 seconds and says whether sound reaches her. Click Stop to end it early.";
+        internal const string Tip = "She hears one line at a time through TALK, using the microphone picked in Mainframe > Settings > INPUT, or your default mic. This line says when her ears aren't installed, when the mic fails, or when sound comes back without words. Test mic listens for up to 10 seconds; Type instead opens her type box. Pick her microphone in Mainframe > Settings > INPUT.";
+        internal const string TestTip = "Listens to her selected mic for up to 10 seconds and says whether sound reaches her. Click Stop to end it early.";
         internal const string TypeTip = "Opens her TYPE box so you can chat without your mic.";
         internal const string EarsTip = "Shows the folder her speech models go in.";
         // Windows' thresholds, so a quiet mic means the same on every platform.
@@ -58,10 +58,11 @@ namespace CapriDesktop
     {
         private readonly object gate = new object();
         private bool listening, testing, open, quiet, testSilent, keptQuiet, keptTestSilent;
-        private double peak, testEnds;
+        private double peak, testEnds, live;
         private string trouble, result, keptTrouble, keptResult;
 
         internal bool Testing { get { lock (gate) return testing; } }
+        internal double Live { get { lock (gate) return live; } }
 
         internal void Listening(bool on)
         {
@@ -75,6 +76,7 @@ namespace CapriDesktop
             lock (gate)
             {
                 if (!open) { open = true; changed = true; }
+                live = level;
                 if (level > peak) peak = level;
                 if ((testSilent || quiet) && level >= HearingStatus.QuietWake) { testSilent = false; quiet = false; changed = true; }
             }
@@ -218,7 +220,7 @@ namespace CapriDesktop
             if (file == null) throw new IOException(Missing);
             bool mac = OperatingSystem.IsMacOS();
             var start = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
-            if (!mac) foreach (string arg in new[] { "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=50", "--client-name=Capri" }) start.ArgumentList.Add(arg);
+            if (!mac) foreach (string arg in Ears.RecorderArguments()) start.ArgumentList.Add(arg);
             Process run = null;
             try
             {

@@ -408,6 +408,9 @@ namespace CapriDesktop
         private NeonSlider chimeVolume;
         private NeonSwitch chimeSent, chimeHeard, chimeListening;
         private static readonly string[] ChimeVolumeNames = { "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
+        private static readonly string[] MicVolumeNames = { "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%" };
+        private int micPending = -1;
+        private NeonCaption micLine;
         private readonly NeonPicker answers;
         private readonly Control answersLabel;
         private readonly NeonEntry voiceKey, voiceId, nickname, custom, localAddress, weatherCity, sttApiKey, sttModel, sttLanguage;
@@ -420,7 +423,7 @@ namespace CapriDesktop
         private static readonly string[] ReplyNames = { "Short", "Medium", "Long", "No limit" };
         private static readonly int[] Recalls = { 8, 16, 32 };
         private static readonly int[][] FoldedLeft = { new[] { 232, 428 }, new[] { 478, 488 }, new[] { 804, 1100 }, new[] { 1200, 1281 }, new[] { 1392, 1444 }, new[] { 1444, 1472 } };
-        private static readonly int[][] FoldedRight = { new[] { 166, 194 }, new[] { 400, 782 }, new[] { 1006, 2028 } };
+        private static readonly int[][] FoldedRight = { new[] { 166, 194 }, new[] { 400, 782 }, new[] { 1006, 1431 }, new[] { 1625, 2028 } };
         // Her ears and Open ears folder, under Typing mode on Mac and Linux. Simple Settings folds them with the rest of VOICE.
         private static readonly int[] EarsBand = { 428, 648 };
         private static readonly int[] ChimeBand = { 648, 804 };
@@ -463,7 +466,7 @@ namespace CapriDesktop
         }
         private static int[][] With(int[][] bands, int[] band) { var all = new int[bands.Length + 1][]; bands.CopyTo(all, 0); all[bands.Length] = band; return all; }
         private static readonly int[][] MissingLeft = { new[] { 428, 808 }, new[] { 832, 860 }, new[] { 916, 944 }, new[] { 1014, 1100 }, new[] { 1200, 1281 }, new[] { 1310, 1474 }, new[] { 1502, 1888 } };
-        private static readonly int[][] MissingRight = { new[] { 316, 344 }, new[] { 400, 428 }, new[] { 581, 665 }, new[] { 1006, 1180 }, new[] { 1408, 2028 } };
+        private static readonly int[][] MissingRight = { new[] { 316, 344 }, new[] { 400, 428 }, new[] { 581, 665 }, new[] { 1006, 1180 }, new[] { 1625, 2028 } };
 
         internal Mainframe(Pet owner) : base("Mainframe")
         {
@@ -784,6 +787,36 @@ namespace CapriDesktop
             }
             Key("Edit check-in lines", 408, 1380, 328, 20, pet.OpenCare);
             Slider("Pop-ins", Pet.PopNames, 380, 1402, () => pet.PopPace, pet.SetPopPace);
+            if (OperatingSystem.IsLinux())
+            {
+                // INPUT is Linux only: it reads PipeWire and sets the volume through pactl.
+                Section("INPUT", 380, 1444);
+                Named("Microphone", 380, 1468);
+                NeonPicker mic = null;
+                mic = Picker("Microphone", 564, 1471, 172, () => { mic.Options(MicNames()); return micPending >= 0 ? micPending : MicIndex(); }, i => micPending = i);
+                mic.Height = 22; mic.Ellipsis = true; mic.Options(MicNames());
+                Slider("Input volume", MicVolumeNames, 380, 1496, () => Math.Max(0, Math.Min(MicVolumeNames.Length - 1, (int)Math.Round(Math.Max(0, pet.MicVolume) / 10.0))), i => pet.SetMicVolume(i * 10));
+                var saveMic = Key("Save", 408, 1527, 160, 22, SaveMicrophone);
+                MainframeTips.Explain(saveMic, "Save microphone");
+                var testMic = Key("Test", 576, 1527, 160, 22, pet.MainframeTestMic);
+                MainframeTips.Explain(testMic, "Test microphone");
+                micLine = Caption("", 408, 1553, 328, 18, MainframeTheme.Faint, 34.0 / 3); micLine.Ellipsis = true;
+                readers.Add(() => { testMic.Text = pet.HearingTesting ? "Stop" : "Test"; micLine.Text = MicLineText(); micLine.InvalidateVisual(); });
+                var teach = Key("Teach her your voice", 408, 1575, 240, 22, pet.TeachName);
+                MainframeTips.Explain(teach, "Teach her your voice");
+                var forget = Key("Clear", 656, 1575, 80, 22, pet.ClearNameAliases);
+                MainframeTips.Explain(forget, "Forget her name sounds");
+                var teachNote = Caption("", 408, 1601, 328, 18, MainframeTheme.Faint, 34.0 / 3); teachNote.Ellipsis = true;
+                readers.Add(() =>
+                {
+                    teach.Text = pet.Teaching ? "Listening…" : "Teach her your voice";
+                    teach.IsEnabled = !pet.Teaching;
+                    forget.IsEnabled = !pet.Teaching && pet.NameAliases.Length > 0;
+                    teachNote.Text = TeachText();
+                    teachNote.InvalidateVisual();
+                });
+                Opened += (_, _) => pet.RefreshMicrophones();
+            }
             BuildMods();
             if (OperatingSystem.IsLinux()) foreach (Item item in items) if (item.Y < 50) PinHeader(item.Control);
             status.Tick += (_, _) => Program.Guard(Sync);
@@ -813,8 +846,52 @@ namespace CapriDesktop
             MainframeTips.Explain(label, text);
             return label;
         }
+        private string[] MicNames()
+        {
+            MicChoice[] mics = pet.Microphones;
+            var names = new string[mics.Length + 1];
+            names[0] = "System default";
+            for (int i = 0; i < mics.Length; i++) names[i + 1] = mics[i].Description;
+            return names;
+        }
+        private int MicIndex()
+        {
+            MicChoice[] mics = pet.Microphones;
+            for (int i = 0; i < mics.Length; i++) if (mics[i].Node == pet.Saved.InputMicrophone) return i + 1;
+            return 0;
+        }
+        private string TeachText()
+        {
+            if (pet.Teaching || pet.TeachLine != null) return pet.TeachLine;
+            string[] names = pet.NameAliases;
+            return names.Length == 0 ? "If she misses \"Hey Capri\", teach her how you say it." : "Also answers to: Hey " + string.Join(", Hey ", names);
+        }
+        private void SaveMicrophone()
+        {
+            MicChoice[] mics = pet.Microphones;
+            int at = micPending >= 0 ? micPending : MicIndex();
+            pet.SaveInputMicrophone(at <= 0 || at > mics.Length ? null : mics[at - 1].Node);
+            micPending = -1;
+        }
+        private string MicLineText()
+        {
+            if (pet.HearingTesting)
+            {
+                int cells = (int)Math.Round(Math.Min(1.0, pet.HearingLive / 0.25) * 20);
+                return "LEVEL " + new string('▮', cells) + new string('▯', 20 - cells);
+            }
+            if (pet.MicProblem != null) return pet.MicProblem;
+            string line = pet.HearingNow.Text;
+            if (line == HearingStatus.TestSilent || line == HearingStatus.Quiet) return line;
+            MicChoice used = null;
+            foreach (MicChoice choice in pet.Microphones) if (choice.Node == pet.Saved.InputMicrophone) used = choice;
+            if (used == null) foreach (MicChoice choice in pet.Microphones) if (choice.Default) used = choice;
+            if (used == null) return pet.Microphones.Length == 0 ? "Looking for your microphones…" : "Using your system default microphone.";
+            return "Using " + used.Description + (pet.Saved.InputMicrophone == null ? " (system default)." : ".");
+        }
         private void Heartbeat()
         {
+            if (micLine != null && pet.HearingTesting) { micLine.Text = MicLineText(); micLine.InvalidateVisual(); }
             double swell = 1, beat = 0;
             if (WindowState != WindowState.Minimized && support.IsVisible) Pulse(beatClock.Elapsed.TotalMilliseconds, out swell, out beat);
             if (swell == support.Swell && beat == support.Beat) return;
