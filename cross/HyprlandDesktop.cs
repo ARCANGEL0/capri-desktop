@@ -535,6 +535,10 @@ namespace CapriDesktop
                     if (matching.Length == 1) bound.Add(new HyprlandDisplayMap(output, matching[0].Bounds));
                 }
             }
+            // With one output and one screen there's nothing to tell apart, so they're the same display even when
+            // their reported sizes don't line up.
+            if (bound.Count == 0 && state.Outputs.Length == 1 && screens.Count == 1)
+                bound.Add(new HyprlandDisplayMap(state.Outputs[0], screens[0].Bounds));
             maps = bound.ToArray();
             mappedLayout = state.LayoutId; mappedSession = state.SessionId;
             mappingError = maps.Length == state.Outputs.Length ? null : "An output could not be matched to Avalonia/XRandR; its native ledges and pointer are unavailable.";
@@ -542,14 +546,22 @@ namespace CapriDesktop
 
         internal override List<Spot> Windows(ICollection<long> skip)
         {
-            HyprlandSnapshot state = desktop.Snapshot;
+            HyprlandSnapshot state = desktop.VisualSnapshot;
             if (state == null || state.Locked) return new List<Spot>();
-            return state.Windows.Where(w => w.Pid != Environment.ProcessId && !skip.Contains(w.Address) && state.Visible(w))
-                .OrderByDescending(w => w.Fullscreen).ThenByDescending(w => w.Floating).ThenBy(w => w.FocusOrder < 0 ? int.MaxValue : w.FocusOrder)
-                .SelectMany(w => maps.Select(m => ToSpot(w, m))).Where(s => s != null).ToList();
+            List<HyprlandWindow> ordered = state.Windows.Where(w => w.Pid != Environment.ProcessId && !skip.Contains(w.Address) && state.Visible(w))
+                .OrderByDescending(w => w.Fullscreen).ThenByDescending(w => w.Floating).ThenBy(w => w.FocusOrder < 0 ? int.MaxValue : w.FocusOrder).ToList();
+            List<Spot> found = new List<Spot>();
+            for (int z = 0; z < ordered.Count; z++)
+                foreach (HyprlandDisplayMap map in maps)
+                {
+                    Spot spot = ToSpot(ordered[z], map, z);
+                    if (spot != null) found.Add(spot);
+                }
+            return found;
         }
 
-        private Spot ToSpot(HyprlandWindow window, HyprlandDisplayMap map)
+        // One window as a spot on one display. Z is its place in the stacking order, 0 being the window on top.
+        private Spot ToSpot(HyprlandWindow window, HyprlandDisplayMap map, int z = 0)
         {
             if (map == null) return null;
             // Visible floating windows and pinned windows can span independently
@@ -560,24 +572,27 @@ namespace CapriDesktop
             PixelRect bounds = map.ToAvalonia(visible);
             PixelRect fullBounds = map.ToAvalonia(window.Logical);
             bool big = fullBounds.Width >= 120 && fullBounds.Height >= 60;
-            return new Spot { Window = window.Address, Bounds = bounds, Solid = big,
-                Seat = big && window.Fullscreen == 0 && visible.Top == window.Logical.Top && !Fills(fullBounds) };
+            bool fillsAny = maps.Any(m => fullBounds.X <= m.AvaloniaBounds.X && fullBounds.Y <= m.AvaloniaBounds.Y &&
+                fullBounds.Right >= m.AvaloniaBounds.Right && fullBounds.Bottom >= m.AvaloniaBounds.Bottom);
+            return new Spot { Window = window.Address, Pid = window.Pid, Name = window.Title, Class = window.AppId,
+                Bounds = bounds, FullBounds = fullBounds, Fullscreen = window.Fullscreen, Z = z, Solid = big,
+                Seat = big && window.Fullscreen == 0 && visible.Top == window.Logical.Top && !fillsAny };
         }
         internal override Spot Find(long window)
         {
-            HyprlandSnapshot state = desktop.Snapshot;
+            HyprlandSnapshot state = desktop.VisualSnapshot;
             HyprlandWindow found = state == null ? null : Array.Find(state.Windows, w => w.Address == window && state.Visible(w));
             return found == null ? null : ToSpot(found, Array.Find(maps, m => m.Output.Id == found.Monitor));
         }
         internal override Spot Find(long window, PixelPoint near)
         {
-            HyprlandSnapshot state = desktop.Snapshot;
+            HyprlandSnapshot state = desktop.VisualSnapshot;
             HyprlandWindow found = state == null ? null : Array.Find(state.Windows, w => w.Address == window && state.Visible(w));
             if (found == null) return null;
             HyprlandDisplayMap map = Array.Find(maps, m => m.AvaloniaBounds.Contains(near));
             return ToSpot(found, map) ?? Find(window);
         }
-        internal override bool Alive(long window) => desktop.Snapshot?.Windows.Any(w => w.Address == window) == true;
+        internal override bool Alive(long window) => desktop.VisualSnapshot?.Windows.Any(w => w.Address == window) == true;
         internal Point? PointerPoint()
         {
             var sample = desktop.SamplePointer();

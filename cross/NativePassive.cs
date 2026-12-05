@@ -89,7 +89,7 @@ namespace CapriDesktop
 
         internal static async Task Prepare(Window window, string nativeClass, CancellationToken cancellation)
         {
-            await EnsureRule(cancellation);
+            if (!Ready) await EnsureRule(cancellation);
             cancellation.ThrowIfCancellationRequested();
             X11Properties.SetNetWmWindowType(window, X11NetWmWindowType.Utility);
             NativeX11.Configure(window, true);

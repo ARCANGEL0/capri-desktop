@@ -15,7 +15,11 @@ namespace CapriDesktop
         internal long Window;
         internal int Pid;
         internal string Name;
+        internal string Class;
         internal PixelRect Bounds;
+        internal PixelRect FullBounds;
+        internal int Fullscreen;
+        internal int Z;
         internal bool Seat;
         internal bool Solid;
     }
@@ -85,7 +89,7 @@ namespace CapriDesktop
         protected Spot Make(long window, PixelRect bounds, bool seat)
         {
             bool big = bounds.Width >= 120 && bounds.Height >= 60;
-            return new Spot { Window = window, Bounds = bounds, Seat = seat && big && !Fills(bounds), Solid = big };
+            return new Spot { Window = window, Bounds = bounds, FullBounds = bounds, Seat = seat && big && !Fills(bounds), Solid = big };
         }
     }
 
