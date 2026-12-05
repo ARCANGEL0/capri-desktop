@@ -1652,6 +1652,7 @@ namespace CapriDesktop
         private void PrepareHusk(string data)
         {
             husk = new HuskWatch(data);
+            husk.Visuals = !testing;
             husk.Clock = delegate { return clock.Elapsed.TotalSeconds; };
             husk.Language = delegate { return preferences.Language; };
             husk.Verbose = delegate { return !preferences.NoHuskVerbosity; };

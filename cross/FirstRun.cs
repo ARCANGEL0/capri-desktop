@@ -378,6 +378,11 @@ namespace CapriDesktop
 
         internal void StartFirstRun(bool isFresh)
         {
+            if (Program.Smoke == null)
+            {
+                if (Saved.FirstRunStep != 0) { Saved.FirstRunStep = 0; Save(); }
+                return;
+            }
             if (!WantsFirstRun(isFresh, Saved.FirstRunStep) || firstRun != null) return;
             if (isFresh && Saved.FirstRunStep == 0) { Saved.FirstRunStep = FirstRunCard.Wake; Save(); }
             firstRun = new FirstRunCard(this, Saved.FirstRunStep);
@@ -434,8 +439,7 @@ namespace CapriDesktop
         {
             Saved.FirstRunStep = 0;
             Save();
-            if (met) meetAt = -1;
-            else meetAt = Now + 4;
+            meetAt = -1;
             if (job != null)
             {
                 if (FirstRunBrainReady) SendFirstJob(job);

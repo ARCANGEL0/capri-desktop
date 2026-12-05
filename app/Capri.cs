@@ -8791,11 +8791,11 @@ namespace CapriDesktop
             Lingo.Reload();
             Lingo.Use(testing || Language == "English" ? null : Language);
             Said.Know(Brain.Greetings, Brain.HalloweenLines, PetLines, PatPeaceLines, PatNoLines, ThrowLines, WarnLines, DizzyLines, SulkLines, DodgeLines, SorryLines, AloneLines,
-                PopLines, NudgeLines, NoticedLines, SnubbedLines, HomeGameLines, HomeSongLines, LagLines, WakeLines, Swarm.HaulLines, Swarm.NoteLines, Swarm.FakeLines,
+                PopLines, NudgeLines, NoticedLines, SnubbedLines, HomeGameLines, HomeSongLines, LagLines, Pet.InteractiveChatLines, Pet.InteractiveBrowserLines, Pet.InteractiveCodeLines, Pet.InteractiveClaudeLines, Pet.InteractiveCodexLines, WakeLines, Swarm.HaulLines, Swarm.NoteLines, Swarm.FakeLines,
                 Lines.OnIt, Lines.OnItCall, Lines.GotIt, Lines.Changed, Lines.Stopped, Lines.Busy,
                 new[] { FirstDodgeLine, ElevenOffLine, ElevenOnLine, FreeOnLine, VoiceOffLine, VoiceOnLine, NoVoiceCredits, HdWaking, Brain.Offline, Brain.Wordless,
                     Brain.ResetKept, Brain.ResetDone, Brain.OffLine, Meeting.AskName, Meeting.AskCalled, Meeting.AskPronouns, Meeting.AskInto, Meeting.Again, Swarm.Owned, Swarm.Sorry, Probe.Passed }, HighFiveLines, Probe.Questions);
-            Said.Labels("startup", "pets you", "throws you", "reaches for you", "settings", "voice check", "get to know me", "updated", "brain online", "her clones", "holds Esc", "holiday", "high fives you", "asks about you", "doomscroll", "her computer");
+            Said.Labels("startup", "pets you", "throws you", "reaches for you", "settings", "voice check", "get to know me", "updated", "brain online", "her clones", "holds Esc", "holiday", "high fives you", "asks about you", "doomscroll", "her computer", "capri interactive");
         }
 
         internal string Nickname { get { return Brain.Nickname ?? ""; } }
@@ -52161,9 +52161,9 @@ namespace CapriDesktop
         {
             folder = Path.Combine(folder, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
-            string claudeWas = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"), codexWas = Environment.GetEnvironmentVariable("CODEX_HOME"), opencodeWas = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_DIR");
-            string claudeFolder = Path.Combine(folder, "claude"), codexFolder = Path.Combine(folder, "codex"), opencodeFolder = Path.Combine(folder, "opencode");
-            Directory.CreateDirectory(claudeFolder); Directory.CreateDirectory(codexFolder);
+            string claudeWas = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"), codexWas = Environment.GetEnvironmentVariable("CODEX_HOME"), opencodeWas = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_DIR"), ghostWas = Environment.GetEnvironmentVariable("GHOST_GLOBAL_DATA");
+            string claudeFolder = Path.Combine(folder, "claude"), codexFolder = Path.Combine(folder, "codex"), opencodeFolder = Path.Combine(folder, "opencode"), ghostFolder = Path.Combine(folder, "ghost");
+            Directory.CreateDirectory(claudeFolder); Directory.CreateDirectory(codexFolder); Directory.CreateDirectory(ghostFolder);
             string exe = Path.Combine(folder, "installed", "Capri.exe");
             HuskWatch watch = null;
             HuskWatch huskWas = husk;
@@ -52182,6 +52182,7 @@ namespace CapriDesktop
                 Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", claudeFolder);
                 Environment.SetEnvironmentVariable("CODEX_HOME", codexFolder);
                 Environment.SetEnvironmentVariable("OPENCODE_CONFIG_DIR", opencodeFolder);
+                Environment.SetEnvironmentVariable("GHOST_GLOBAL_DATA", ghostFolder);
                 foreach (string source in new[] { "claude", "codex" })
                 {
                     string file = HuskHooks.PathFor(source);
@@ -52239,6 +52240,47 @@ namespace CapriDesktop
                 }
                 if (HuskHooks.Ours("\"C:\\other\\Watcher.exe\" --hook codex", "codex") || HuskHooks.Ours("echo Capri.exe --hook codex", "codex")) throw new Exception("Husk hook removal matched another program.");
                 checks.Add("PASS husk installers: both environment overrides, exact event sets, installed exe, async Claude and bounded Codex commands, shared groups, settings and JSON keys preserved, timestamped backups, idempotence and invalid JSON refusal");
+
+                string ghostFile = HuskHooks.PathFor("ghost");
+                if (ghostFile != Path.Combine(ghostFolder, "ghost.json")) throw new Exception("The Ghost hooks aren't in GHOST_GLOBAL_DATA's ghost.json.");
+                string ghostOldCommand = "\"" + Path.GetFullPath(Path.Combine(folder, "old", "Capri.exe")) + "\" --hook ghost";
+                string ghostInitial = "{\n  \"models\" : { \"keep\" : true },\n  \"options\" : {\n    \"context_paths\" : [ \"./GHOST.md\" ],\n    \"hooks\" : [ { \"event\" : \"stop\", \"command\" : \"echo keep\", \"timeout_seconds\" : 5 }, { \"event\" : \"stop\", \"command\" : " + HuskJson.Write(ghostOldCommand) + " } ]\n  },\n  \"tail\" : \"kept\"\n}\n";
+                File.WriteAllText(ghostFile, ghostInitial);
+                string ghostClaude = File.ReadAllText(claudeFile), ghostCodex = File.ReadAllText(codexFile);
+                HuskHooks.Configure(11, exe);
+                string ghostInstalled = File.ReadAllText(ghostFile);
+                if (!ghostInstalled.StartsWith("{\n", StringComparison.Ordinal) || !ghostInstalled.Contains("\"models\": {") || !ghostInstalled.Contains("\"keep\": true") || !ghostInstalled.Contains("echo keep") || !ghostInstalled.Contains("\"./GHOST.md\"") || !ghostInstalled.Contains("\"tail\": \"kept\"") || ghostInstalled.Contains(ghostOldCommand)) throw new Exception("Husk rewrote Ghost's other settings or hooks.");
+                Dictionary<string, object> ghostRoot = HuskJson.Read(ghostInstalled) as Dictionary<string, object>;
+                List<object> ghostHooks = HuskJson.List(HuskJson.Get(HuskJson.Get(ghostRoot, "options") as Dictionary<string, object>, "hooks"));
+                if (ghostHooks == null || ghostHooks.Count != HuskHooks.GhostEvents.Length + 1) throw new Exception("Husk lost Ghost's unrelated hook or its own event count.");
+                foreach (string name in HuskHooks.GhostEvents)
+                {
+                    int ours = 0;
+                    foreach (object item in ghostHooks)
+                    {
+                        Dictionary<string, object> hook = item as Dictionary<string, object>;
+                        if (hook == null || HuskJson.Text(hook, "event") != name || !HuskHooks.Ours(HuskJson.Text(hook, "command"), "ghost")) continue;
+                        ours++;
+                        if (HuskJson.Text(hook, "command") != "\"" + Path.GetFullPath(exe) + "\" --hook ghost" || hook.ContainsKey("matcher") || hook.ContainsKey("timeout_seconds")) throw new Exception("A Ghost hook used the wrong event, app or fields.");
+                    }
+                    if (ours != 1) throw new Exception("A Ghost event has missing or duplicate hooks: " + name);
+                }
+                if (HuskHooks.Configure(11, exe) || File.ReadAllText(ghostFile) != ghostInstalled || File.ReadAllText(claudeFile) != ghostClaude || File.ReadAllText(codexFile) != ghostCodex) throw new Exception("Installing Ghost hooks twice changed a file.");
+                foreach (string broken in new[] { "{bad", "{\"options\":[]}", "{\"options\":{\"hooks\":{}}}" })
+                {
+                    File.WriteAllText(ghostFile, broken);
+                    bool refused = false;
+                    try { HuskHooks.Configure(11, exe); } catch (BrainException) { refused = true; }
+                    if (!refused || File.ReadAllText(ghostFile) != broken || File.ReadAllText(claudeFile) != ghostClaude || File.ReadAllText(codexFile) != ghostCodex) throw new Exception("Husk overwrote invalid Ghost settings or changed the other app.");
+                }
+                File.WriteAllText(ghostFile, ghostInstalled);
+                HuskHooks.Configure(3, exe);
+                string ghostOff = File.ReadAllText(ghostFile);
+                if (!ghostOff.Contains("echo keep") || HuskHooks.Ours(ghostOldCommand, "ghost") || File.ReadAllText(claudeFile) != ghostClaude || File.ReadAllText(codexFile) != ghostCodex) throw new Exception("Husk Off left its Ghost hooks or changed the other app.");
+                List<object> ghostLeft = HuskJson.List(HuskJson.Get(HuskJson.Get(HuskJson.Read(ghostOff) as Dictionary<string, object>, "options") as Dictionary<string, object>, "hooks"));
+                if (ghostLeft == null || ghostLeft.Count != 1 || HuskJson.Text(ghostLeft[0] as Dictionary<string, object>, "command") != "echo keep") throw new Exception("Husk Off removed Ghost's unrelated hook.");
+                if (!HuskHooks.Ours("\"" + Path.GetFullPath(exe) + "\" --hook ghost", "ghost") || HuskHooks.Ours("\"C:\\other\\Watcher.exe\" --hook ghost", "ghost") || HuskHooks.Ours("echo Capri.exe --hook ghost", "ghost")) throw new Exception("Husk ghost-hook removal matched another program.");
+                checks.Add("PASS husk Ghost installer: GHOST_GLOBAL_DATA's ghost.json, exact lowercase events, installed exe, unrelated hooks and raw settings kept, backups, idempotence and invalid JSON refusal");
 
                 Dictionary<string, object> input = HuskJson.Map("file_path", "Mainframe.cs", "content", "private contents", "old_string", "old", "new_string", "new", "new_source", "source", "edits", new List<object> { "one", "two" }, "deep", HuskJson.Map("next", HuskJson.Map("omit", HuskJson.Map("hidden", "secret"), "leaf", "kept")), "list", new List<object> { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
                 Dictionary<string, object> full = HuskEvent("PostToolUse", "tool_name", "Edit", "tool_input", input, "tool_output", "private output", "unknown", "drop", "prompt", new string('p', 400), "last_assistant_message", new string('r', 7000), "duration_ms", 17, "is_interrupt", false, "agent_id", "a", "agent_type", "explorer", "cwd", "/project", "session_title", "Work", "permission_mode", "default", "tool_use_id", "t", "error", null, "message", "Message", "title", "Title", "notification_type", "info", "source", "startup", "reason", "clear", "trigger", "auto");
@@ -52314,6 +52356,21 @@ namespace CapriDesktop
                     if (logins.Contains(secretWord)) throw new Exception("A login, cookie or token wasn't redacted: " + logins);
                 if (Brain.Redacted(counts) != counts) throw new Exception("Redaction hid a count, a comparison or a git or docker flag: " + Brain.Redacted(counts));
                 checks.Add("PASS husk Codex mapping: apply_patch update/add/delete files, both shell tools, approval text, question/title fallback, invalid input and separate Codex session IDs; keys, tokens, passwords, logins and cookies are scrubbed from every event, and counts and comparisons stay readable");
+                Dictionary<string, object> ghostStart = HuskHook.Adapt(HuskJson.Map("event", "session_start", "session_id", "g1"), "ghost");
+                Dictionary<string, object> ghostPrompt = HuskHook.Adapt(HuskJson.Map("event", "user_prompt_submit", "session_id", "g1", "prompt", "Fix the file."), "ghost");
+                Dictionary<string, object> ghostShell = HuskHook.Adapt(HuskJson.Map("event", "pre_tool_use", "session_id", "g1", "tool_name", "bash", "tool_input", "{\"cmd\":\"npm test\"}"), "ghost");
+                Dictionary<string, object> ghostEdit = HuskHook.Adapt(HuskJson.Map("event", "pre_tool_use", "session_id", "g1", "tool_name", "atomic_edit", "tool_input", HuskJson.Map("filePath", "a.cs")), "ghost");
+                Dictionary<string, object> ghostFailed = HuskHook.Adapt(HuskJson.Map("event", "post_tool_use", "session_id", "g1", "tool_name", "bash", "is_error", true, "tool_output", "Build broke."), "ghost");
+                Dictionary<string, object> ghostStop = HuskHook.Adapt(HuskJson.Map("event", "stop", "session_id", "g1", "last_assistant_message", "Done."), "ghost");
+                if (HuskJson.Text(ghostStart, "hook_event_name") != "SessionStart" || HuskJson.Text(ghostStart, "session_id") != "ghost:g1" || HuskJson.Text(ghostStart, "source") != "ghost"
+                    || HuskJson.Text(ghostPrompt, "hook_event_name") != "UserPromptSubmit" || HuskJson.Text(ghostPrompt, "prompt") != "Fix the file."
+                    || HuskJson.Text(ghostShell, "tool_name") != "Bash" || HuskJson.Text(HuskJson.Get(ghostShell, "tool_input") as Dictionary<string, object>, "command") != "npm test"
+                    || HuskJson.Text(ghostEdit, "tool_name") != "Edit" || HuskJson.Text(HuskJson.Get(ghostEdit, "tool_input") as Dictionary<string, object>, "file_path") != "a.cs"
+                    || HuskJson.Text(ghostFailed, "hook_event_name") != "PostToolUseFailure" || HuskJson.Text(ghostFailed, "error") != "Build broke."
+                    || HuskJson.Text(ghostStop, "hook_event_name") != "Stop" || HuskJson.Text(ghostStop, "last_assistant_message") != "Done."
+                    || HuskHook.Adapt(null, "ghost") != null || HuskHook.Adapt(HuskJson.Map(), "ghost") != null || HuskHook.Adapt(HuskJson.Map("event", "SessionStart", "session_id", "g1"), "ghost") != null) throw new Exception("The Ghost adapter lost an event, session, tool, tool input, prompt, error or unknown-event refusal.");
+                if (HuskWatch.SourceOf("ghost:g1") != "ghost" || HuskWatch.Name("ghost") != "Ghost" || !HuskAssistant("ghost", "WindowsTerminal", "Ghost") || HuskAssistant("ghost", "WindowsTerminal", "Windows PowerShell")) throw new Exception("A Ghost session wasn't named or its window wasn't found.");
+                checks.Add("PASS husk Ghost mapping: lowercase events, sessions, prompts, tools, string tool input, errors, unknown-event refusal and its own window name");
                 string plugin = HuskHooks.PathFor("opencode"), plugins = Path.GetDirectoryName(plugin), theirs = "export default { id: 'theirs' }\n";
                 if (plugin != Path.Combine(opencodeFolder, "plugins", "capri.js")) throw new Exception("The OpenCode plugin isn't in OPENCODE_CONFIG_DIR's plugins folder.");
                 Directory.CreateDirectory(plugins);
@@ -52355,7 +52412,7 @@ namespace CapriDesktop
                 if (HuskHook.Adapt(null, "opencode") != null || HuskHook.Adapt(HuskJson.Map(), "opencode") != null || HuskHook.Adapt(HuskJson.Map("type", "session.text.delta", "session", "oc1"), "opencode") != null || HuskHook.Adapt(HuskJson.Map("type", "SessionStart", "session", "oc1"), "opencode") != null || HuskHook.Adapt(HuskEvent("Stop"), "opencode") != null) throw new Exception("The OpenCode adapter accepted an event it doesn't know.");
                 if (HuskWatch.SourceOf("opencode:oc1") != "opencode" || HuskWatch.SourceOf("codex:x") != "codex" || HuskWatch.SourceOf("x") != "claude" || HuskWatch.Name("opencode") != "OpenCode") throw new Exception("OpenCode sessions aren't kept apart or named.");
                 if (HuskAssistant("opencode", "msedge", "Code/Husk Mode for OpenCode · Issue #195") || !HuskAssistant("opencode", "WindowsTerminal", "OC | Capri-Builds tech stack") || !HuskAssistant("opencode", "OpenCode", "OpenCode") || HuskAssistant("opencode", "WindowsTerminal", "Windows PowerShell") || !HuskAssistant("codex", "WindowsTerminal", "Codex") || !HuskAssistant("claude", "WindowsTerminal", "Claude Code")) throw new Exception("A browser tab about OpenCode was taken for its window, its OC terminal or app was missed, or Claude Code and Codex windows stopped matching.");
-                if (HuskWatch.Choice(4) != 3 || HuskWatch.Choice(7) != 4 || HuskWatch.Choice(3) != 5 || HuskWatch.Choice(5) != 0 || HuskWatch.Allowed(6) != 0 || HuskWatch.Allowed(4) != 4 || HuskWatch.Allowed(3) != 3 || string.Join("|", HuskWatch.Choices(1)) != "Off|Claude Code|Codex|OpenCode|All" || HuskWatch.Choices(3)[5] != "Claude Code + Codex" || HuskWatch.Note(4) != "Restart OpenCode to use my plugin." || HuskWatch.Note(3) != "Restart Claude Code and Codex. Trust my hooks in Codex when it asks.") throw new Exception("Her picker's OpenCode and All choices, or Both kept from before, don't match their modes or notes.");
+                if (HuskWatch.Choice(4) != 3 || HuskWatch.Choice(8) != 4 || HuskWatch.Choice(15) != 5 || HuskWatch.Choice(3) != 6 || HuskWatch.Choice(5) != 0 || HuskWatch.Allowed(7) != 0 || HuskWatch.Allowed(8) != 8 || HuskWatch.Allowed(15) != 15 || HuskWatch.Allowed(3) != 3 || string.Join("|", HuskWatch.Choices(1)) != "Off|Claude Code|Codex|OpenCode|Ghost|All" || HuskWatch.Choices(3)[6] != "Claude Code + Codex" || HuskWatch.Note(4) != "Restart OpenCode to use my plugin." || HuskWatch.Note(8) != "Restart Ghost to use my hooks." || HuskWatch.Note(15) != "Restart Claude Code, Codex, OpenCode and Ghost. Trust my hooks in Codex when it asks." || HuskWatch.Note(3) != "Restart Claude Code and Codex. Trust my hooks in Codex when it asks.") throw new Exception("Her picker's OpenCode, Ghost, All and Both choices don't match their modes or notes.");
                 using (HuskBridge server = new HuskBridge(Path.Combine(folder, "opencode-bridge")))
                 {
                     List<Dictionary<string, object>> received = new List<Dictionary<string, object>>();
@@ -52384,6 +52441,7 @@ namespace CapriDesktop
                 Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", claudeWas);
                 Environment.SetEnvironmentVariable("CODEX_HOME", codexWas);
                 Environment.SetEnvironmentVariable("OPENCODE_CONFIG_DIR", opencodeWas);
+                Environment.SetEnvironmentVariable("GHOST_GLOBAL_DATA", ghostWas);
             }
         }
 

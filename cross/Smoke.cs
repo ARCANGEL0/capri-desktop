@@ -1609,10 +1609,13 @@ namespace CapriDesktop
             }
             if (step == 10)
             {
-                if (pet.Seat != null) return false;
+                if (pet.Falling || pet.Seat == null) return false;
+                Ledge ledge = pet.Seat;
+                if (!ledge.Floor || pet.Hip.Y != ledge.Y) throw new Exception("Her window hid but she stayed on another ledge instead of falling to the bottom edge.");
                 double waited = now - hideAt;
-                if (waited > 1.5) throw new Exception("She took " + waited.ToString("0.00") + " s to stand up after her window hid.");
-                checks.Add("PASS window gone: when her window hides, she stands up after " + waited.ToString("0.0") + " s");
+                if (waited > 2.5) throw new Exception("She took " + waited.ToString("0.00") + " s to fall to the bottom edge after her window hid.");
+                if (Math.Abs(ledge.Y - Work().Bottom) > Px(8)) throw new Exception("Her window hid but she didn't land on the bottom edge: seat " + ledge.Y + ", bottom " + Work().Bottom + ".");
+                checks.Add("PASS window gone: when her window disappears, she falls to the bottom screen edge after " + waited.ToString("0.0") + " s");
                 Send(shelf, "show");
                 return true;
             }
@@ -2409,7 +2412,7 @@ namespace CapriDesktop
                 Said.Folder = folder;
                 Said.Reload();
                 Said.Ready = delegate { return false; };
-                if (!Said.Knows(Pet.PetLines[0]) || !Said.Knows(Pet.PopLines[0]) || !Said.Knows(Pet.HomeGameLines[0]) || !Said.Knows(Pet.HomeSongLines[0]) || !Said.Knows(Pet.NudgeLines[0]) || !Said.Knows(Brain.Greetings[0]) || !Said.Knows(Sulks.PatPeaceLines[0]))
+                if (!Said.Knows(Pet.PetLines[0]) || !Said.Knows(Pet.PopLines[0]) || !Said.Knows(Pet.HomeGameLines[0]) || !Said.Knows(Pet.HomeSongLines[0]) || !Said.Knows(Pet.NudgeLines[0]) || !Said.Knows(Pet.InteractiveChatLines[0]) || !Said.Knows(Pet.InteractiveClaudeLines[0]) || !Said.Knows(Brain.Greetings[0]) || !Said.Knows(Sulks.PatPeaceLines[0]))
                     throw new Exception("Her own lines weren't registered with Said.");
                 Brain.Language = null;
                 foreach (string line in Pet.PetLines) if (Said.In(line) != line) throw new Exception("English changed her pat line: " + line);
@@ -3243,6 +3246,15 @@ namespace CapriDesktop
             internal override bool Alive(long window) { return false; }
         }
 
+        private sealed class InteractiveDesk : Desk
+        {
+            internal readonly List<Spot> Shown = new List<Spot>();
+            internal override string Name { get { return "interactive test"; } }
+            internal override List<Spot> Windows(ICollection<long> skip) { return Shown; }
+            internal override Spot Find(long window) { return Shown.Find(s => s.Window == window); }
+            internal override bool Alive(long window) { return Find(window) != null; }
+        }
+
         private void NewsChecks()
         {
             var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
@@ -3486,6 +3498,7 @@ namespace CapriDesktop
                 MainframeRows(frame, fields);
                 Chimes.Checks(pet, frame, checks);
                 HuskChecks(frame);
+                InteractiveChecks(frame);
                 MusicAppChecks(frame);
                 CareChecks(frame);
                 FollowChecks();
@@ -3533,6 +3546,13 @@ namespace CapriDesktop
         }
 
         private void HuskFeed(string source, string name, params object[] fields) { pet.Husk.Receive(HuskHook.Adapt(HuskEvent(name, fields), source)); }
+
+        private void GhostFeed(string name, params object[] fields)
+        {
+            Dictionary<string, object> evt = HuskJson.Map("event", name, "session_id", "cross-ghost");
+            for (int i = 0; i < fields.Length; i += 2) evt[(string)fields[i]] = fields[i + 1];
+            pet.Husk.Receive(HuskHook.Adapt(evt, "ghost"));
+        }
 
         private sealed class HuskInput : MemoryStream
         {
@@ -4414,7 +4434,7 @@ namespace CapriDesktop
         private void HuskChecks(Mainframe frame)
         {
             string own = Path.Combine(folder, "husk", Guid.NewGuid().ToString("N"));
-            string claudeWas = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"), codexWas = Environment.GetEnvironmentVariable("CODEX_HOME"), opencodeWas = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_DIR"), imageWas = Environment.GetEnvironmentVariable("APPIMAGE");
+            string claudeWas = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"), codexWas = Environment.GetEnvironmentVariable("CODEX_HOME"), opencodeWas = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_DIR"), ghostWas = Environment.GetEnvironmentVariable("GHOST_GLOBAL_DATA"), imageWas = Environment.GetEnvironmentVariable("APPIMAGE");
             Action<Action> queueWas = pet.HuskQueue;
             Func<string> exeWas = pet.HuskExe;
             Action<string, bool> saidWas = pet.HuskSaid;
@@ -4432,9 +4452,10 @@ namespace CapriDesktop
                 Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", Path.Combine(own, "Claude config"));
                 Environment.SetEnvironmentVariable("CODEX_HOME", Path.Combine(own, "Codex config"));
                 Environment.SetEnvironmentVariable("OPENCODE_CONFIG_DIR", Path.Combine(own, "OpenCode config"));
+                Environment.SetEnvironmentVariable("GHOST_GLOBAL_DATA", Path.Combine(own, "Ghost global"));
                 string mac = "/Applications/Capri Test.app/Contents/MacOS/Capri", linux = "/home/test/Capri folder/Capri", image = "/home/test/My Capri's $build `test`.AppImage";
                 foreach (string exe in new[] { mac, linux, image })
-                    foreach (string source in new[] { "claude", "codex" })
+                    foreach (string source in new[] { "claude", "codex", "ghost" })
                     {
                         string command = HuskHooks.Command(exe, source);
                         if (command != "CAPRI_HUSK=1 '" + exe.Replace("'", "'\\''") + "' --hook " + source || !HuskHooks.Ours(command, source) || HuskHooks.Ours(command, source == "claude" ? "codex" : "claude")) throw new Exception("A cross hook did not quote or own its exact executable.");
@@ -4445,6 +4466,8 @@ namespace CapriDesktop
                 foreach (string command in new[] { "echo Capri --hook claude", "'/other/Watcher' --hook claude", HuskHooks.Command(mac, "claude") + " && echo extra", "CAPRI_HUSK=1 '/other/Watcher' --hook codex" })
                     if (HuskHooks.Ours(command, "claude")) throw new Exception("Husk removal matched another command.");
                 checks.Add("PASS cross husk commands: Mac bundle binary, Linux executable, spaces, shell quotes and APPIMAGE; removal owns only her marked command");
+                string ghostFile = HuskHooks.PathFor("ghost");
+                if (ghostFile != Path.Combine(own, "Ghost global", "ghost.json")) throw new Exception("The cross Ghost hooks aren't in GHOST_GLOBAL_DATA's ghost.json.");
                 string plugin = HuskHooks.PathFor("opencode");
                 if (plugin != Path.Combine(own, "OpenCode config", "plugins", "capri.js")) throw new Exception("The cross OpenCode plugin isn't in OPENCODE_CONFIG_DIR's plugins folder.");
                 HuskHooks.Configure(4, image);
@@ -4513,6 +4536,50 @@ namespace CapriDesktop
                     if (hooks.Count != 2 || HuskJson.List(HuskJson.Get(hooks, "Stop")).Count != 2) throw new Exception("Husk Off left empty event groups or removed another group.");
                 }
                 checks.Add("PASS cross husk install/remove: exact event sets, async and bounded hooks, shared groups, raw settings and other hooks kept, original backup, encoding, idempotence and invalid-config refusal");
+                Directory.CreateDirectory(Path.GetDirectoryName(ghostFile));
+                string ghostSetting = "  \"models\" : { \"keep\" : true },\r\n";
+                string ghostHookOne = "{ \"event\" : \"stop\", \"command\" : \"echo keep\", \"timeout_seconds\" : 5 }";
+                string ghostHookTwo = "{ \"event\" : \"pre_tool_use\", \"matcher\" : \"*\", \"command\" : \"echo another\" }";
+                string ghostInitial = "{\r\n" + ghostSetting + "  \"options\" : {\r\n    \"context_paths\" : [ \"./GHOST.md\" ],\r\n    \"hooks\" : [ " + ghostHookOne + ", { \"event\" : \"stop\", \"command\" : " + HuskJson.Write(HuskHooks.Command("/old folder/Capri", "ghost")) + " }, " + ghostHookTwo + " ]\r\n  },\r\n  \"tail\" : \"kept\"\r\n}\r\n";
+                File.WriteAllText(ghostFile, ghostInitial, new UTF8Encoding(true));
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(ghostFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                string ghostClaude = File.ReadAllText(HuskHooks.PathFor("claude")), ghostCodex = File.ReadAllText(HuskHooks.PathFor("codex"));
+                HuskHooks.Configure(8, mac);
+                string ghostInstalled = File.ReadAllText(ghostFile);
+                byte[] ghostBytes = File.ReadAllBytes(ghostFile);
+                if (ghostBytes.Length < 3 || ghostBytes[0] != 239 || ghostBytes[1] != 187 || ghostBytes[2] != 191) throw new Exception("Husk changed Ghost's settings encoding.");
+                if (!ghostInstalled.Contains(ghostSetting) || !ghostInstalled.Contains(ghostHookOne) || !ghostInstalled.Contains(ghostHookTwo) || !ghostInstalled.Contains("\"context_paths\" : [ \"./GHOST.md\" ]") || !ghostInstalled.Contains("\"tail\" : \"kept\"") || ghostInstalled.Contains(HuskHooks.Command("/old folder/Capri", "ghost"))) throw new Exception("Husk rewrote Ghost's other settings or hooks.");
+                Dictionary<string, object> ghostRoot = HuskJson.Read(ghostInstalled) as Dictionary<string, object>;
+                List<object> ghostHooks = HuskJson.List(HuskJson.Get(HuskJson.Get(ghostRoot, "options") as Dictionary<string, object>, "hooks"));
+                if (ghostHooks == null || ghostHooks.Count != HuskHooks.GhostEvents.Length + 2) throw new Exception("Husk lost Ghost's unrelated hooks or its own event count.");
+                foreach (string name in HuskHooks.GhostEvents)
+                {
+                    int ours = 0;
+                    foreach (object item in ghostHooks)
+                    {
+                        Dictionary<string, object> entry = item as Dictionary<string, object>;
+                        if (entry == null || HuskJson.Text(entry, "event") != name || !HuskHooks.Ours(HuskJson.Text(entry, "command"), "ghost")) continue;
+                        ours++;
+                        if (HuskJson.Text(entry, "command") != HuskHooks.Command(mac, "ghost") || entry.ContainsKey("matcher") || entry.ContainsKey("timeout_seconds")) throw new Exception("A cross Ghost hook used the wrong event, app or fields.");
+                    }
+                    if (ours != 1) throw new Exception("A cross Ghost event has missing or duplicate hooks: " + name);
+                }
+                HuskHooks.Configure(8, mac);
+                if (File.ReadAllText(ghostFile) != ghostInstalled) throw new Exception("Cross Ghost installation was not idempotent.");
+                foreach (string broken in new[] { "{bad", "{\"options\":[]}", "{\"options\":{\"hooks\":{}}}" })
+                {
+                    File.WriteAllText(ghostFile, broken, new UTF8Encoding(true));
+                    bool refused = false;
+                    try { HuskHooks.Configure(8, mac); } catch (BrainException) { refused = true; }
+                    if (!refused || File.ReadAllText(ghostFile) != broken || File.ReadAllText(HuskHooks.PathFor("claude")) != ghostClaude || File.ReadAllText(HuskHooks.PathFor("codex")) != ghostCodex) throw new Exception("Husk overwrote invalid Ghost config or partly changed the other app.");
+                }
+                File.WriteAllText(ghostFile, ghostInstalled, new UTF8Encoding(true));
+                HuskHooks.Configure(0, null);
+                string ghostOff = File.ReadAllText(ghostFile);
+                if (!ghostOff.Contains(ghostHookOne) || !ghostOff.Contains(ghostHookTwo) || ghostOff.Contains("CAPRI_HUSK=1")) throw new Exception("Husk Off left its Ghost hooks or changed someone else's entries.");
+                List<object> ghostLeft = HuskJson.List(HuskJson.Get(HuskJson.Get(HuskJson.Read(ghostOff) as Dictionary<string, object>, "options") as Dictionary<string, object>, "hooks"));
+                if (ghostLeft == null || ghostLeft.Count != 2) throw new Exception("Husk Off left empty or missing Ghost hook groups.");
+                checks.Add("PASS cross husk Ghost: GHOST_GLOBAL_DATA's ghost.json, exact lowercase events, her marked command, unrelated hooks and raw settings kept, original backup, encoding, idempotence, invalid-config refusal and clean removal");
                 if (!OperatingSystem.IsWindows())
                 {
                     // A settings file linked in from a dotfiles folder stays a link, and her backups go beside the link, never into the dotfiles.
@@ -4649,7 +4716,7 @@ namespace CapriDesktop
                 pet.HuskQueue = delegate(Action action) { action(); };
                 string codexGood = File.ReadAllText(HuskHooks.PathFor("codex"));
                 File.WriteAllText(HuskHooks.PathFor("codex"), "{bad");
-                frame.Change("Code/Husk Mode", 3);
+                frame.Change("Code/Husk Mode", 5);
                 if (pet.HuskChanging || pet.HuskMode != 1 || SettingsCopy().HuskMode != 1 || frame.Value("Code/Husk Mode") != "Claude Code" || pet.Husk.Bridge == null) throw new Exception("A failed hook setup lost the previous mode or listener.");
                 File.WriteAllText(HuskHooks.PathFor("codex"), codexGood);
                 pet.SetAdvancedSettings(false); frame.Sync();
@@ -4664,7 +4731,7 @@ namespace CapriDesktop
                 if (pet.Saved.NoHuskVerbosity == verbosityWas || SettingsCopy().NoHuskVerbosity == verbosityWas || pet.HuskMode != 1 || frame.Value("Code/Husk Mode") != "Claude Code") throw new Exception("Verbosity in the Code/Husk Mode picker did not flip or changed the mode.");
                 frame.Change("Code/Husk Mode", verbosityAt);
                 if (pet.Saved.NoHuskVerbosity != verbosityWas) throw new Exception("Verbosity in the Code/Husk Mode picker did not flip back.");
-                checks.Add("PASS cross Husk Mainframe row: Off, Claude Code, Codex and Both; settings round trip and older-copy recovery; busy picker disabled; Advanced BRAIN layout");
+                checks.Add("PASS cross Husk Mainframe row: Off, Claude Code, Codex, OpenCode, Ghost, All and Both; settings round trip and older-copy recovery; busy picker disabled; Advanced BRAIN layout");
                 Cloud thinkingRemoteWas = pet.Brain.Remote;
                 string thinkingModelWas = pet.Brain.Model;
                 ThinkingPick[] thinkingPicksWas = pet.Brain.Picks;
@@ -4707,10 +4774,42 @@ namespace CapriDesktop
                 pet.Talk.Dismiss(); pet.StandUp(); pet.Animate("idle");
                 double now = 1000;
                 pet.Husk.Clock = delegate { return now; };
+                Dictionary<string, object> ghostStart = HuskHook.Adapt(HuskJson.Map("event", "session_start", "session_id", "g1"), "ghost");
+                Dictionary<string, object> ghostPrompt = HuskHook.Adapt(HuskJson.Map("event", "user_prompt_submit", "session_id", "g1", "prompt", "Fix the file."), "ghost");
+                Dictionary<string, object> ghostTool = HuskHook.Adapt(HuskJson.Map("event", "pre_tool_use", "session_id", "g1", "tool_name", "atomic_edit", "tool_input", HuskJson.Map("path", "P.cs")), "ghost");
+                Dictionary<string, object> ghostShell = HuskHook.Adapt(HuskJson.Map("event", "pre_tool_use", "session_id", "g1", "tool_name", "bash", "tool_input", "{\"cmd\":\"dotnet test\"}"), "ghost");
+                Dictionary<string, object> ghostRead = HuskHook.Adapt(HuskJson.Map("event", "post_tool_use", "session_id", "g1", "tool_name", "view", "tool_input", HuskJson.Map("filePath", "a.cs")), "ghost");
+                Dictionary<string, object> ghostFailed = HuskHook.Adapt(HuskJson.Map("event", "post_tool_use", "session_id", "g1", "tool_name", "bash", "is_error", true, "tool_output", "Build broke."), "ghost");
+                Dictionary<string, object> ghostCompact = HuskHook.Adapt(HuskJson.Map("event", "pre_compact", "session_id", "g1"), "ghost");
+                Dictionary<string, object> ghostStop = HuskHook.Adapt(HuskJson.Map("event", "stop", "session_id", "g1", "last_assistant_message", "Done."), "ghost");
+                if (HuskJson.Text(ghostStart, "hook_event_name") != "SessionStart" || HuskJson.Text(ghostStart, "session_id") != "ghost:g1" || HuskJson.Text(ghostStart, "source") != "ghost"
+                    || HuskJson.Text(ghostPrompt, "hook_event_name") != "UserPromptSubmit" || HuskJson.Text(ghostPrompt, "prompt") != "Fix the file.") throw new Exception("The Ghost adapter lost a session or prompt event.");
+                if (HuskJson.Text(ghostTool, "hook_event_name") != "PreToolUse" || HuskJson.Text(ghostTool, "tool_name") != "Edit" || HuskJson.Text(HuskJson.Get(ghostTool, "tool_input") as Dictionary<string, object>, "file_path") != "P.cs"
+                    || HuskJson.Text(ghostShell, "tool_name") != "Bash" || HuskJson.Text(HuskJson.Get(ghostShell, "tool_input") as Dictionary<string, object>, "command") != "dotnet test"
+                    || HuskJson.Text(ghostRead, "hook_event_name") != "PostToolUse" || HuskJson.Text(ghostRead, "tool_name") != "Read" || HuskJson.Text(HuskJson.Get(ghostRead, "tool_input") as Dictionary<string, object>, "file_path") != "a.cs") throw new Exception("The Ghost adapter lost a tool or its input.");
+                if (HuskJson.Text(ghostFailed, "hook_event_name") != "PostToolUseFailure" || HuskJson.Text(ghostFailed, "error") != "Build broke."
+                    || HuskJson.Text(ghostCompact, "hook_event_name") != "PreCompact" || HuskJson.Text(ghostStop, "hook_event_name") != "Stop" || HuskJson.Text(ghostStop, "last_assistant_message") != "Done.") throw new Exception("The Ghost adapter lost a failure, compact or stop event.");
+                if (HuskHook.Adapt(null, "ghost") != null || HuskHook.Adapt(HuskJson.Map(), "ghost") != null || HuskHook.Adapt(HuskJson.Map("event", "SessionStart", "session_id", "g1"), "ghost") != null
+                    || HuskJson.Text(HuskHook.Adapt(HuskJson.Map("event", "stop", "session_id", ""), "ghost"), "session_id") != "ghost:default") throw new Exception("The Ghost adapter lost an empty session or unknown-event refusal.");
                 HuskFeed("codex", "UserPromptSubmit");
                 if (acts.Count != 0) throw new Exception("Claude-only Husk mode acted a Codex event.");
                 pet.SetHusk(2); HuskFeed("claude", "UserPromptSubmit");
                 if (acts.Count != 0) throw new Exception("Codex-only Husk mode acted a Claude event.");
+                pet.SetHusk(8); pet.SetHuskVerbosity(true); HuskFeed("claude", "UserPromptSubmit");
+                if (acts.Count != 0) throw new Exception("Ghost-only Husk mode acted a Claude event.");
+                GhostFeed("session_start");
+                if (pet.HuskMood != "hi" || lines[lines.Count - 1] != HuskWords.Line("English", 12, "Ghost")) throw new Exception("A Ghost session did not get her hello.");
+                GhostFeed("user_prompt_submit", "prompt", "Fix the file.");
+                if (pet.HuskMood != "prompt" || lines[lines.Count - 1] != HuskWords.Line("English", 0, "Ghost")) throw new Exception("A Ghost prompt did not use her own words.");
+                GhostFeed("pre_tool_use", "tool_name", "bash", "tool_input", HuskJson.Map("cmd", "dotnet test"));
+                if (lines[lines.Count - 1] != HuskWords.Line("English", 2, "dotnet test") || aloud[aloud.Count - 1]) throw new Exception("A Ghost shell tool missed the shared running caption.");
+                GhostFeed("post_tool_use", "tool_name", "bash", "is_error", true, "tool_output", "Build broke.");
+                if (pet.HuskMood != "failure" || lines[lines.Count - 1] != HuskWords.Line("English", 7, "Ghost") || acts[acts.Count - 1].Source != "ghost") throw new Exception("A Ghost tool failure did not get her snag line.");
+                GhostFeed("pre_compact");
+                if (pet.HuskMood != "compact" || lines[lines.Count - 1] != HuskWords.Line("English", 14)) throw new Exception("Ghost compacting did not get her memory line.");
+                GhostFeed("stop", "last_assistant_message", "Done.");
+                if (pet.HuskMood != "done" || lines[lines.Count - 1] != "Ghost: Done." || acts[acts.Count - 1].Reply != "Done." || acts[acts.Count - 1].Source != "ghost") throw new Exception("Ghost completion did not show its answer.");
+                now += 4; pet.Husk.Tick();
                 pet.SetHusk(3); pet.Talk.Dismiss();
                 pet.SetHuskVerbosity(true);
                 HuskFeed("claude", "SessionStart");
@@ -4803,8 +4902,34 @@ namespace CapriDesktop
                 if (pet.HuskMood != "interrupt" || lines[lines.Count - 1] != HuskWords.Line("English", 15, "Codex")) throw new Exception("A Codex interrupt did not show its paused line.");
                 now += 601; HuskFeed("claude", "SessionEnd");
                 if (pet.HuskMood != "bye" || lines[lines.Count - 1] != HuskWords.Line("English", 13, "Claude Code")) throw new Exception("Ending a session did not get her goodbye.");
-                if (!pet.Brain.HuskFacts().Contains("Code/Husk Mode works on Windows, Mac and Linux") || !pet.Brain.HuskFacts().Contains("never approves or controls")) throw new Exception("Her cross self-knowledge missed Husk mode or its observer role.");
-                checks.Add("PASS cross husk acting: both source filters, prompt wake, silent throttled tools, failures, approvals and questions, Quiet, completion answer, subagent count, compacting, interrupt and session words; self-knowledge stays observational");
+                Dictionary<string, object> generic = HuskHook.Adapt(HuskEvent("permission", "session_id", "cline:smoke", "message", "Run tests?"), "cline");
+                if (HuskJson.Text(generic, "source") != "cline" || HuskJson.Text(generic, "session_id") != "cline:smoke" || HuskJson.Text(generic, "hook_event_name") != "Notification" || HuskJson.Text(generic, "notification_type") != "permission_prompt" || HuskJson.Text(generic, "message") != "Run tests?") throw new Exception("A named agent harness event was not adapted to Capri's shared Husk events.");
+                before = acts.Count; HuskFeed("cline", "permission", "session_id", "cline:smoke", "message", "Run tests?");
+                if (acts.Count != before + 1 || acts[before].Kind != "approval" || acts[before].Source != "cline" || !acts[before].Point || acts[before].Question != "Run tests?" || acts[before].Ticker != "Cline · needs OK" || lines[lines.Count - 1] != "Cline needs your OK. Run tests?") throw new Exception("A named agent harness approval did not point at its window and keep its own line.");
+                before = acts.Count; HuskFeed("cline", "tool_failure", "session_id", "cline:smoke", "message", "Build broke.");
+                if (acts.Count != before + 1 || acts[before].Kind != "failure" || !acts[before].Impact || acts[before].Detail != "Build broke.") throw new Exception("A named agent harness failure did not carry the impact frame and error line.");
+                before = acts.Count; HuskFeed("cline", "done", "session_id", "cline:smoke", "reply", "Fixed it.");
+                if (acts.Count != before + 1 || acts[before].Kind != "done" || !acts[before].Celebrate || acts[before].Summary != "Fixed it." || acts[before].Reply != "Fixed it.") throw new Exception("A named agent harness completion did not carry the full summary for her away panel.");
+                HuskFeed("cline", "user_prompt", "session_id", "cline:smoke", "message", "Keep going.");
+                bool visualsWas = pet.Husk.Visuals;
+                pet.Husk.Visuals = true;
+                try
+                {
+                    before = acts.Count; now += 15;
+                    typeof(Pet).GetMethod("TickHusk", fields).Invoke(pet, null);
+                    if (acts.Count != before + 1 || acts[before].Kind != "thinking" || acts[before].Detail != "15s" || !acts[before].Ticker.Contains("thinking")) throw new Exception("Fifteen quiet seconds did not start her Husk thinking ticker.");
+                    before = acts.Count; now += 25;
+                    typeof(Pet).GetMethod("TickHusk", fields).Invoke(pet, null);
+                    if (acts.Count != before + 1 || acts[before].Detail != "40s") throw new Exception("Forty quiet seconds did not update her Husk thinking ticker.");
+                    before = acts.Count; now += 80;
+                    typeof(Pet).GetMethod("TickHusk", fields).Invoke(pet, null);
+                    if (acts.Count != before + 1 || acts[before].Detail != "120s") throw new Exception("Two quiet minutes did not update her Husk thinking ticker.");
+                }
+                finally { pet.Husk.Visuals = visualsWas; }
+                if (typeof(Pet).GetField("harnessFx", fields).GetValue(pet) != null || typeof(HarnessPanel).GetField("open", fields | System.Reflection.BindingFlags.Static).GetValue(null) != null) throw new Exception("Smoke mode opened a harness effect or answer panel.");
+                if (!pet.Brain.HuskFacts().Contains("Code/Husk Mode works on Windows, Mac and Linux") || !pet.Brain.HuskFacts().Contains("never approves or controls") || !pet.Brain.HuskFacts().Contains("other named agent harness")) throw new Exception("Her cross self-knowledge missed Husk mode or its observer role.");
+                checks.Add("PASS cross agent harness: Ghost's own events and tools, generic named sources, shared approval/failure/completion events, pointing and summary data, 15s/40s/120s thinking ticker, and no smoke-mode effects");
+                checks.Add("PASS cross husk acting: Ghost and the other source filters, prompt wake, silent throttled tools, failures, approvals and questions, Quiet, completion answer, subagent count, compacting, interrupt and session words; self-knowledge stays observational");
 
                 pet.HuskSaid = null; pet.Talk.Answer("(husk test)", "Keep this reply.");
                 HuskFeed("claude", "PermissionRequest", "message", "Old approval?");
@@ -4853,6 +4978,11 @@ namespace CapriDesktop
                     if (!OperatingSystem.IsWindows() && File.GetUnixFileMode(Path.Combine(route, HuskHook.Discovery)) != (UnixFileMode.UserRead | UnixFileMode.UserWrite)) throw new Exception("The cross Husk discovery token was not private to its user.");
                     using (HuskInput input = new HuskInput(HuskJson.Write(HuskEvent("PermissionRequest", "tool_name", "exec_command", "tool_input", HuskJson.Map("description", "Local tests?")))))
                         if (HuskHook.Run("codex", input, Path.Combine(route, HuskHook.Discovery)) != 0 || !delivered.WaitOne(1000) || HuskJson.Text(received, "hook_event_name") != "Notification" || HuskJson.Text(received, "session_id") != "codex:cross-husk") throw new Exception("The cross hook did not deliver and adapt a loopback event.");
+                    delivered.Reset();
+                    using (HuskInput input = new HuskInput(HuskJson.Write(HuskJson.Map("event", "pre_tool_use", "session_id", "cross-ghost", "tool_name", "bash", "tool_input", "{\"cmd\":\"dotnet test\"}"))))
+                        if (HuskHook.Run("ghost", input, Path.Combine(route, HuskHook.Discovery)) != 0 || !delivered.WaitOne(1000) || HuskJson.Text(received, "hook_event_name") != "PreToolUse" || HuskJson.Text(received, "session_id") != "ghost:cross-ghost" || HuskJson.Text(received, "tool_name") != "Bash" || HuskJson.Text(HuskJson.Get(received, "tool_input") as Dictionary<string, object>, "command") != "dotnet test") throw new Exception("A Ghost hook did not deliver and adapt its loopback event.");
+                    using (HuskInput input = new HuskInput(HuskJson.Write(HuskJson.Map("hook_event_name", "tool_failure", "message", "Build broke."))))
+                        if (HuskHook.Run("cline", input, Path.Combine(route, HuskHook.Discovery)) != 0 || !delivered.WaitOne(1000) || HuskJson.Text(received, "hook_event_name") != "PostToolUseFailure" || HuskJson.Text(received, "source") != "cline" || HuskJson.Text(received, "session_id") != "cline:default") throw new Exception("A named agent harness hook did not deliver and adapt its loopback event.");
                 }
                 if (File.Exists(Path.Combine(route, HuskHook.Discovery))) throw new Exception("Closing the Husk bridge left a live discovery file.");
                 foreach (string source in new[] { "claude", "codex" })
@@ -4863,7 +4993,7 @@ namespace CapriDesktop
                 }
                 using (HuskInput input = new HuskInput("invalid"))
                     if (HuskHook.Run("unknown", input, Path.Combine(route, HuskHook.Discovery)) != 0 || input.Reads != 0) throw new Exception("An unknown hook source did not exit quietly.");
-                checks.Add("PASS cross husk bridge: local authenticated event delivery and Codex adaptation; Off stops acting and removes discovery; no running Capri exits fast with success without reading stdin");
+                checks.Add("PASS cross husk bridge: local authenticated event delivery with Codex, Ghost and named-harness adaptation; Off stops acting and removes discovery; no running Capri exits fast with success without reading stdin");
             }
             finally
             {
@@ -4880,7 +5010,163 @@ namespace CapriDesktop
                 Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", claudeWas);
                 Environment.SetEnvironmentVariable("CODEX_HOME", codexWas);
                 Environment.SetEnvironmentVariable("OPENCODE_CONFIG_DIR", opencodeWas);
+                Environment.SetEnvironmentVariable("GHOST_GLOBAL_DATA", ghostWas);
                 Environment.SetEnvironmentVariable("APPIMAGE", imageWas);
+            }
+        }
+
+        private void InteractiveChecks(Mainframe frame)
+        {
+            var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+            string[] names = { "seat", "clip", "clipStart", "walking", "falling", "hanging", "dragging", "pressed", "outro", "outroAt", "away", "quitting", "askedHop", "nextInteractiveAt", "possession", "lightning", "walkTo", "walkCarry", "nextPossessAt", "interactiveStep", "interactiveActed" };
+            Dictionary<string, object> state = new Dictionary<string, object>();
+            foreach (string name in names) state[name] = typeof(Pet).GetField(name, fields).GetValue(pet);
+            Func<string, object> get = delegate(string name) { return typeof(Pet).GetField(name, fields).GetValue(pet); };
+            Action<string, object> set = delegate(string name, object value) { typeof(Pet).GetField(name, fields).SetValue(pet, value); };
+            Desk deskWas = pet.Desk;
+            Func<List<Spot>, Spot> chooserWas = pet.InteractiveChooser;
+            Action<string> saidWas = pet.InteractiveSaid;
+            Action<string> actedWas = pet.InteractiveActed;
+            Action<Action> queueWas = pet.HuskQueue;
+            bool interactiveWas = pet.Saved.CapriInteractive;
+            bool possessWas = pet.Saved.PossessWindows;
+            int spanWas = pet.Saved.InteractiveSpan;
+            int huskWas = pet.HuskMode;
+            string claudeWas = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"), codexWas = Environment.GetEnvironmentVariable("CODEX_HOME"), imageWas = Environment.GetEnvironmentVariable("APPIMAGE");
+            string own = Path.Combine(folder, "interactive", Guid.NewGuid().ToString("N"));
+            InteractiveDesk fake = new InteractiveDesk();
+            List<string> said = new List<string>();
+            List<string> acted = new List<string>();
+            Func<System.Collections.IEnumerable, MenuItem> findMenu = null;
+            findMenu = delegate(System.Collections.IEnumerable rows)
+            {
+                foreach (object row in rows)
+                {
+                    MenuItem item = row as MenuItem;
+                    if (item == null) continue;
+                    if (item.Header as string == "Capri interactions") return item;
+                    MenuItem nested = findMenu(item.Items);
+                    if (nested != null) return nested;
+                }
+                return null;
+            };
+            try
+            {
+                Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", Path.Combine(own, "Claude config"));
+                Environment.SetEnvironmentVariable("CODEX_HOME", Path.Combine(own, "Codex config"));
+                Environment.SetEnvironmentVariable("APPIMAGE", Path.Combine(own, "Capri.AppImage"));
+                pet.HuskQueue = delegate(Action action) { action(); };
+                pet.SetPossess(false);
+                pet.SetInteractive(true);
+                frame.Sync();
+                MenuItem menu = findMenu(pet.ContextMenu.Items);
+                Control interactiveRow = frame.Row("Capri interactions");
+                string shownInteractive = interactiveRow == null ? "missing" : frame.Value("Capri interactions");
+                if (menu == null || !menu.IsChecked || shownInteractive != "On" || !pet.Saved.PossessWindows) throw new Exception("Capri interactions is missing from her right-click menu and Mainframe, or didn't turn possession on: menu " + (menu == null ? "missing" : menu.IsChecked.ToString()) + ", frame " + shownInteractive + ", possess " + pet.Saved.PossessWindows);
+                var span = (NeonPicker)frame.Row("Capri span");
+                if (span == null || string.Join("|", span.Choices) != string.Join("|", Pet.InteractiveSpans)) throw new Exception("Capri span is missing its Rarely, Frequently and Alive choices.");
+                foreach (int at in new[] { 0, 1, 2 })
+                {
+                    frame.Change("Capri span", at);
+                    if (pet.Saved.InteractiveSpan != at || SettingsCopy().InteractiveSpan != at || frame.Value("Capri span") != Pet.InteractiveSpans[at] || Pet.Kept(new Settings(), Pet.Newest(SettingsCopy())).InteractiveSpan != at) throw new Exception("Capri span did not save, load and show its step: " + at + " / " + frame.Value("Capri span"));
+                    double motion = pet.MotionPace(), effect = pet.EffectPace();
+                    if (at == 0 && (motion != 8 || effect != 4)) throw new Exception("Capri span Rarely did not slow her walks and effects: " + motion + " / " + effect);
+                    if (at == 1 && (motion != 1 || effect != 1)) throw new Exception("Capri span Frequently changed her usual pace: " + motion + " / " + effect);
+                    if (at == 2 && (motion >= 1 || effect >= 1)) throw new Exception("Capri span Alive did not make her more active: " + motion + " / " + effect);
+                }
+                frame.Change("Capri span", 0);
+                fake.Shown.Add(new Spot { Window = 81, Bounds = new PixelRect(-500, 300, 800, 400), Seat = true, Solid = true, Name = "Browser" });
+                fake.Shown.Add(new Spot { Window = 82, Bounds = new PixelRect(400, 300, 800, 400), Seat = true, Solid = true, Name = "Claude Code" });
+                pet.Desk = fake;
+                pet.InteractiveChooser = spots => spots.Find(s => s.Window == 81);
+                pet.InteractiveSaid = said.Add;
+                pet.InteractiveActed = acted.Add;
+                foreach (string name in new[] { "seat", "walking", "falling", "hanging", "dragging", "pressed", "outro", "askedHop", "away", "quitting" }) set(name, name == "seat" || name == "outro" ? null : (object)false);
+                pet.StandUp(); pet.Animate("idle"); pet.Talk.Dismiss();
+                double now = 5000;
+                pet.TickInteractive(now);
+                double first = (double)get("nextInteractiveAt");
+                if (pet.Seat != null || said.Count != 0 || first < now + 1200 || first > now + 3000) throw new Exception("Capri interactions didn't wait a long time before taking a window: " + first);
+                pet.TickInteractive(first - 1);
+                if (pet.Seat != null || said.Count != 0) throw new Exception("Capri interactions acted before its timer was up.");
+                pet.TickInteractive(first);
+                Action outro = (Action)get("outro");
+                if (outro == null) throw new Exception("Capri interactions timed out without glitching her onto a window.");
+                set("outro", null);
+                outro();
+                if (pet.Seat == null || pet.Seat.Window != 81 || said.Count != 1 || Array.IndexOf(Pet.InteractiveBrowserLines, said[0]) < 0) throw new Exception("Capri interactions didn't sit on the chosen window and talk about what was on it: " + (said.Count == 0 ? "nothing said" : said[0]));
+                if (pet.LastInteractiveAction != "possess" || acted.Count != 1 || acted[0] != "possess") throw new Exception("Capri interactions didn't report the window possession: " + (acted.Count == 0 ? "nothing" : acted[0]));
+                double after = (double)get("nextInteractiveAt");
+                if (after < first + 3600 || after > first + 7200) throw new Exception("Capri interactions came back too soon after a visit: " + (after - first));
+                foreach (int at in new[] { 1, 2 })
+                {
+                    frame.Change("Capri span", at);
+                    double start = first + at * 10000;
+                    foreach (string name in new[] { "seat", "walking", "falling", "hanging", "dragging", "pressed", "outro", "askedHop", "away", "quitting" }) set(name, name == "seat" || name == "outro" ? null : (object)false);
+                    pet.StandUp(); pet.Animate("idle"); pet.Talk.Dismiss();
+                    set("nextInteractiveAt", start);
+                    pet.TickInteractive(start);
+                    double wait = (double)get("nextInteractiveAt") - start;
+                    set("outro", null);
+                    double low = at == 1 ? 300 : 45, high = at == 1 ? 720 : 120;
+                    if (wait < low || wait > high) throw new Exception("Capri span " + Pet.InteractiveSpans[at] + " waited " + wait + " instead of " + low + " to " + high + ".");
+                }
+                frame.Change("Capri span", 0);
+                set("interactiveStep", 1);
+                string[] moves = { "walk", "teleport", "point", "possess" };
+                for (int i = 0; i < moves.Length; i++)
+                {
+                    double tick = after + 10000 + i * 1000;
+                    foreach (string name in new[] { "seat", "walking", "falling", "hanging", "dragging", "pressed", "outro", "askedHop", "away", "quitting" }) set(name, name == "seat" || name == "outro" ? null : (object)false);
+                    pet.StandUp(); pet.Animate("idle"); pet.Talk.Dismiss();
+                    acted.Clear(); said.Clear();
+                    set("nextInteractiveAt", tick);
+                    pet.TickInteractive(tick);
+                    Action moveOutro = (Action)get("outro");
+                    if (moveOutro == null) throw new Exception("Capri interactions timed out instead of " + moves[i] + "ing.");
+                    set("outro", null);
+                    moveOutro();
+                    if (pet.LastInteractiveAction != moves[i] || acted.Count != 1 || acted[0] != moves[i] || said.Count != 1) throw new Exception("Capri interactions didn't " + moves[i] + " and talk: " + (acted.Count == 0 ? "nothing" : acted[0]) + ", said " + said.Count);
+                    Action arrival = (Action)get("outro");
+                    set("outro", null);
+                    if (arrival != null) arrival();
+                }
+                said.Clear(); acted.Clear();
+                set("interactiveStep", 0);
+                pet.SetHusk(3); pet.Talk.Dismiss();
+                HuskFeed("claude", "UserPromptSubmit");
+                if (!pet.Husk.Active("claude")) throw new Exception("A running Claude session wasn't visible to Capri interactions.");
+                pet.Talk.Dismiss();
+                if (!pet.PossessInteractiveNow() || said.Count != 1 || Array.IndexOf(Pet.InteractiveClaudeLines, said[0]) < 0) throw new Exception("Capri interactions wasn't jealous of a running Claude session: " + (said.Count == 0 ? "nothing said" : said[0]));
+                pet.SetHusk(0); pet.Talk.Dismiss();
+                fake.Shown[1].Name = "Codex terminal";
+                pet.InteractiveChooser = spots => spots.Find(s => s.Window == 82);
+                said.Clear();
+                if (!pet.PossessInteractiveNow() || said.Count != 1 || Array.IndexOf(Pet.InteractiveCodexLines, said[0]) < 0) throw new Exception("Capri interactions wasn't jealous of a Codex window: " + (said.Count == 0 ? "nothing said" : said[0]));
+                pet.SetInteractive(false);
+                frame.Sync();
+                if (menu.IsChecked || frame.Value("Capri interactions") != "Off" || pet.PossessInteractiveNow()) throw new Exception("Turning Capri interactions off left it ticking or checked.");
+                if (pet.MotionPace() != 1 || pet.EffectPace() != 1) throw new Exception("Turning Capri interactions off left her paces slowed.");
+                set("outro", null);
+                pet.TickInteractive(after);
+                if (get("outro") != null) throw new Exception("Capri interactions still glitched her onto a window after being turned off.");
+                pet.SetInteractive(true);
+                frame.Sync();
+                checks.Add("PASS capri interactions: the checked right-click and Mainframe switch save it and turn possession on, Capri span saves Rarely, Frequently and Alive with their waits and paces, she walks, teleports, points and flashes lightning, possesses windows, talks about what's on them, gets jealous of Claude and Codex, and Off stops it everywhere");
+            }
+            finally
+            {
+                if (huskWas != 0) pet.SetHusk(huskWas); else pet.SetHusk(0);
+                pet.HuskQueue = queueWas;
+                pet.SetInteractive(interactiveWas);
+                pet.SetInteractiveSpan(spanWas);
+                pet.SetPossess(possessWas);
+                pet.InteractiveChooser = chooserWas; pet.InteractiveSaid = saidWas; pet.InteractiveActed = actedWas; pet.Desk = deskWas;
+                pet.Talk.Dismiss();
+                Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", claudeWas);
+                Environment.SetEnvironmentVariable("CODEX_HOME", codexWas);
+                Environment.SetEnvironmentVariable("APPIMAGE", imageWas);
+                foreach (string name in names) set(name, state[name]);
             }
         }
 
@@ -4892,7 +5178,7 @@ namespace CapriDesktop
                 { "Check in on me", "check_ins", "NoCheckIns" }, { "Always on top", "always_on_top", "NotOnTop" },
                 { "Remember what she sees", "", "NoCaughtUp" }, { "Stay on my model", "", "StayOnModel" }, { "Start at login", "startup", "" },
                 { "Show on Discord", "discord_presence", "NoDiscord" }, { "Remember our chats", "", "NoMemories" },
-                { "Head pats", "head_pats", "NoHeadPats" }, { "Legacy stand", "legacy_stand", "LegacyStand" }, { "Follow-up messages", "follow_ups", "NoFollowUps" },
+                { "Head pats", "head_pats", "NoHeadPats" }, { "Legacy stand", "legacy_stand", "LegacyStand" }, { "Capri interactions", "", "CapriInteractive" }, { "Follow-up messages", "follow_ups", "NoFollowUps" },
                 { "Message sent", "", "NoChimeSent" }, { "Heard you", "", "NoChimeHeard" }, { "Listening", "", "NoChimeListening" },
                 { "Weather", "", "Weather" }
             };
@@ -5001,8 +5287,8 @@ namespace CapriDesktop
             checks.Add("PASS Mainframe colours: Night City, Black, White and Grey change her Mainframe, her bubble, her Type box and her TYPE | TALK pill straight away and are saved, and those keep their colours on Night City");
             if (Pet.FrameSize(-1) != 0 || Pet.FrameSize(110) != 0 || Pet.FrameSize(200) != 200) throw new Exception("Unsupported Mainframe sizes did not become Auto.");
             pet.SetMainframeSize(0); if (frame.Zoom != 1) throw new Exception("Auto scaled the Mainframe twice.");
-            var recovered = Pet.Kept(new Settings(), Pet.Newest(new Settings { MainframeSize = 150, AdvancedSettings = true, MemorySize = 16384, ReplyLength = 3, BrainTier = 2, PaidModel = "paid-test", VoiceProvider = Speakers.Local, NoHuskVerbosity = true, ThinkingPicks = new[] { new ThinkingPick { Source = "openai|gpt-6-astra", Level = ThinkingLevels.High, Extra = "{}" } } }));
-            if (recovered.MainframeSize != 150 || !recovered.AdvancedSettings || recovered.MemorySize != 16384 || recovered.ReplyLength != 3 || recovered.BrainTier != 2 || recovered.PaidModel != "paid-test") throw new Exception("The Mainframe settings did not survive the older settings copy.");
+            var recovered = Pet.Kept(new Settings(), Pet.Newest(new Settings { CapriInteractive = false, MainframeSize = 150, AdvancedSettings = true, MemorySize = 16384, ReplyLength = 3, BrainTier = 2, PaidModel = "paid-test", VoiceProvider = Speakers.Local, NoHuskVerbosity = true, ThinkingPicks = new[] { new ThinkingPick { Source = "openai|gpt-6-astra", Level = ThinkingLevels.High, Extra = "{}" } } }));
+            if (recovered.CapriInteractive || recovered.MainframeSize != 150 || !recovered.AdvancedSettings || recovered.MemorySize != 16384 || recovered.ReplyLength != 3 || recovered.BrainTier != 2 || recovered.PaidModel != "paid-test") throw new Exception("The Mainframe settings did not survive the older settings copy.");
             if (!recovered.NoHuskVerbosity || recovered.ThinkingPicks == null || recovered.ThinkingPicks.Length != 1 || recovered.ThinkingPicks[0].Source != "openai|gpt-6-astra" || recovered.ThinkingPicks[0].Level != ThinkingLevels.High || recovered.ThinkingPicks[0].Extra != "{}") throw new Exception("Thinking and Verbosity did not survive together in the older settings copy.");
             checks.Add("PASS Mainframe rows: every switch, slider and picker calls the saved setter; Replies with No limit, Auto typing, scale, Thinking and Verbosity persist; Pet and tool changes show without losing drafts");
         }

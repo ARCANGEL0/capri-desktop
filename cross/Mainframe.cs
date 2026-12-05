@@ -427,7 +427,7 @@ namespace CapriDesktop
         private static bool HearsHere => OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
         private static int[][] With(int[][] bands, int[] band) { var all = new int[bands.Length + 1][]; bands.CopyTo(all, 0); all[bands.Length] = band; return all; }
         private static readonly int[][] MissingLeft = { new[] { 428, 648 }, new[] { 672, 700 }, new[] { 756, 784 }, new[] { 854, 940 }, new[] { 1040, 1121 }, new[] { 1150, 1314 }, new[] { 1342, 1728 } };
-        private static readonly int[][] MissingRight = { new[] { 316, 344 }, new[] { 400, 428 }, new[] { 581, 665 }, new[] { 1006, 1180 }, new[] { 1408, 2028 } };
+        private static readonly int[][] MissingRight = { new[] { 326, 330 }, new[] { 400, 428 }, new[] { 581, 665 }, new[] { 1006, 1180 }, new[] { 1408, 2028 } };
 
         internal Mainframe(Pet owner) : base("Mainframe")
         {
@@ -640,14 +640,19 @@ namespace CapriDesktop
             }
             Section("CAPRI", 380, 58);
             Slider("Size", Pet.SizeNames, 380, 82, () => Nearest(Pet.Sizes, pet.BodySize), i => pet.Resize(Pet.Sizes[i]));
-            Toggle("Check in on me", 380, 110, () => !pet.Saved.NoCheckIns, pet.SetCheckIns);
-            Toggle("Always on top", 380, 138, () => pet.OnTop, pet.SetOnTop);
-            var frameSize = Slider("Mainframe size", FrameNames, 380, 166, () => Array.IndexOf(FrameSizes, Pet.FrameSize(pet.Saved.MainframeSize)), i => { }); frameSize.Deferred = true;
+            Toggle("Check in on me", 380, 108, () => !pet.Saved.NoCheckIns, pet.SetCheckIns);
+            Toggle("Always on top", 380, 134, () => pet.OnTop, pet.SetOnTop);
+            var frameSize = Slider("Mainframe size", FrameNames, 380, 160, () => Array.IndexOf(FrameSizes, Pet.FrameSize(pet.Saved.MainframeSize)), i => { }); frameSize.Deferred = true;
             frameSize.Released += () => { if (!syncing) pet.SetMainframeSize(FrameSizes[frameSize.Value]); };
-            Slider("Mainframe colours", MainframeTheme.LookNames, 380, 194, () => MainframeTheme.ClampLook(pet.Saved.MainframeColours), pet.SetMainframeColours);
-            Toggle("Head pats", 380, 222, () => pet.HeadPats, pet.SetHeadPats);
-            Toggle("Legacy stand", 380, 250, () => pet.LegacyStand, pet.SetLegacyStand);
-            Section("WATCH", 380, 292);
+            Slider("Mainframe colours", MainframeTheme.LookNames, 380, 186, () => MainframeTheme.ClampLook(pet.Saved.MainframeColours), pet.SetMainframeColours);
+            Toggle("Head pats", 380, 212, () => pet.HeadPats, pet.SetHeadPats);
+            Toggle("Legacy stand", 380, 238, () => pet.LegacyStand, pet.SetLegacyStand);
+            Toggle("Capri interactions", 380, 264, () => pet.Saved.CapriInteractive, pet.SetInteractive);
+            Named("Capri span", 380, 290);
+            var interactiveSpan = Picker("Capri span", 564, 290, 172, () => pet.Saved.InteractiveSpan, pet.SetInteractiveSpan);
+            interactiveSpan.Height = 22;
+            interactiveSpan.Options(Pet.InteractiveSpans);
+            Section("WATCH", 380, 320);
             Toggle("Remember what she sees", 380, 344, () => !pet.Saved.NoCaughtUp, pet.SetCaughtUp).Switch = 68;
             Slider("Every", Pet.GlanceStepNames, 380, 372, () => pet.Saved.Watch ? 1 + Nearest(Pet.GlanceGaps, pet.GlanceGap) : 0, i => pet.SetWatchEvery(i == 0 ? 0 : Pet.GlanceGaps[i - 1]));
             Section("BRAIN", 380, 442);
