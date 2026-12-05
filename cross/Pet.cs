@@ -3433,7 +3433,8 @@ namespace CapriDesktop
                 else sleepIdle = idle;
                 return;
             }
-            if (SleepAfter <= 0 || idle < SleepAfter || !Drowsy) return;
+            // Saying her name counts as being around, so she doesn't doze off on someone who only talks to her.
+            if (SleepAfter <= 0 || idle < SleepAfter || Now - nameHeardAt < SleepAfter || !Drowsy) return;
             Play(seat != null ? perchSleep : sleep);
             sleepIdle = idle;
             sleptAt = Mouse();

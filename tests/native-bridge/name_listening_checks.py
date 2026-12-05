@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2] / 'cross' / 'bridge' / 'speech'
 sys.path.insert(0, str(ROOT))
-from name_chat import NameChat, name_alone
+from name_chat import NameChat, aliases, name_alone, with_aliases
 from name_listen import NameListener, context, revision
 
 
@@ -18,6 +18,27 @@ class Clock:
     def __init__(self): self.at = 100.0
     def __call__(self): return self.at
     def advance(self, seconds): self.at += seconds
+
+
+class AliasTests(unittest.TestCase):
+    def test_alias_counts_only_right_after_an_opening_greeting(self):
+        known=aliases(['company','catherine'])
+        for text,expected in [('Hey, company.','Hey, Capri.'),('Hey company open the browser','Hey Capri open the browser'),('hiya Catherine!','hiya Capri!'),
+                              ('The company said hi','The company said hi'),('company','company'),('they company','they company'),
+                              ('hi there company','hi there company'),('Hey, companyx','Hey, companyx'),('Hey Capri','Hey Capri')]:
+            self.assertEqual(with_aliases(text,known),expected,text)
+        self.assertTrue(name_alone(with_aliases('Hey, company.',known)))
+        self.assertEqual(with_aliases('Hey, company.',()),'Hey, company.')
+    def test_alias_list_is_strict(self):
+        self.assertEqual(aliases(None),());self.assertEqual(aliases(['company']),('company',))
+        for bad in [['Company'],['capri'],['a'],['x'*40],'company',[1],['ok']*9]:
+            with self.assertRaises(ValueError,msg=repr(bad)):aliases(bad)
+    def test_listener_accepts_aliases_and_rejects_bad_ones(self):
+        base={'source':'physical-node','fingerprint':'pinned','manifest':'manifest','generation':1,'context':{'barred':False,'speaking':False,'busy':False,'name_only':False}}
+        self.assertEqual(NameListener(dict(base,aliases=['company']),None).aliases,('company',))
+        self.assertEqual(NameListener(dict(base),None).aliases,())
+        for bad in [{'aliases':['Capri']},{'aliases':'company'},{'extra':1}]:
+            with self.assertRaises(ValueError,msg=repr(bad)):NameListener(dict(base,**bad),None)
 
 
 class GateTests(unittest.TestCase):

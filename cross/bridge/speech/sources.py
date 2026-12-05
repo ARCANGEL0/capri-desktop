@@ -13,19 +13,28 @@ def physical_sources(rows):
     """Expose only bounded native Audio/Source nodes backed by ALSA/Bluetooth.
 
     This is an inventory eligibility check, not a claim about microphone distance
-    or speaker identity. Node serials bind qualification to this device instance.
+    or speaker identity. The fingerprint only uses device properties that stay the same
+    after a PipeWire restart or a replug, so a saved microphone is still recognised.
     """
     if not isinstance(rows, list) or len(rows) > 8192:
         raise ValueError("PipeWire inventory is not a bounded object list")
-    devices = {}
+    devices, default = {}, None
     for row in rows:
-        if not isinstance(row, dict) or row.get("type") != "PipeWire:Interface:Device":
+        if not isinstance(row, dict):
+            continue
+        if row.get("type") == "PipeWire:Interface:Metadata":
+            for entry in row.get("metadata") or []:
+                value = entry.get("value") if isinstance(entry, dict) else None
+                if entry.get("key") == "default.audio.source" and isinstance(value, dict) and _text(value.get("name")):
+                    default = value["name"]
+            continue
+        if row.get("type") != "PipeWire:Interface:Device":
             continue
         info = row.get("info")
         props = info.get("props") if isinstance(info, dict) else None
         if (type(row.get("id")) is int and row["id"] >= 0 and isinstance(props, dict)
                 and isinstance(props.get("device.api"), str) and props["device.api"] in {"alsa", "bluez5", "bluez"}):
-            devices[str(row.get("id"))] = props["device.api"]
+            devices[str(row.get("id"))] = props
     result, names, ambiguous = [], set(), set()
     for row in rows:
         if not isinstance(row, dict) or row.get("type") != "PipeWire:Interface:Node":
@@ -51,14 +60,17 @@ def physical_sources(rows):
                 or any(str(props.get(key, "")).casefold() in {"true", "1", "yes"}
                        for key in ("node.virtual", "node.loopback"))):
             continue
-        device_id = str(props.get("device.id"))
-        api = devices.get(device_id)
-        if api is None:
+        device = devices.get(str(props.get("device.id")))
+        if device is None:
             continue
-        identity = {"node": name, "id": row["id"], "serial": str(serial), "device_id": device_id, "device_api": api}
+        api = device["device.api"]
+        identity = {"node": name, "device_api": api}
+        for key in ("device.bus-path", "device.vendor.id", "device.product.id", "device.serial", "api.bluez5.address", "device.name"):
+            if _text(str(device.get(key, ""))):
+                identity[key] = str(device[key])
         fingerprint = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
         result.append({"node": name, "description": description, "media_class": "Audio/Source",
-                       "device_api": api, "fingerprint": fingerprint,
+                       "device_api": api, "fingerprint": fingerprint, "default": name == default,
                        "qualification": "reported-physical; near-field not measured"})
     return sorted((row for row in result if row["node"] not in ambiguous), key=lambda item: item["node"])
 

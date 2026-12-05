@@ -112,7 +112,7 @@ namespace CapriDesktop
             bool started = false;
             try
             {
-                using Process run = mac ? Start(mic) : Start(mic, "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=50", "--client-name=Capri");
+                using Process run = mac ? Start(mic) : Start(mic, RecorderArguments());
                 using var kill = limit.Token.Register(() => Stop(run));
                 Task errors = run.StandardError.BaseStream.CopyToAsync(Stream.Null, limit.Token);
                 try { return await Words(run.StandardOutput.BaseStream, limit.Token, () => { started = true; limit.CancelAfter(TimeSpan.FromSeconds(15)); }).ConfigureAwait(false); }
@@ -227,11 +227,14 @@ namespace CapriDesktop
 
         internal static async Task<short[]> Words(Stream mic, CancellationToken stop, Action started = null)
         {
-            short[] samples = new short[12 * Rate];
+            short[] samples = new short[15 * Rate];
             byte[] frame = new byte[Frame * 2];
             int used = 0, quiet = 0;
             uint recentSound = 0;
             bool heard = false;
+            // The floor follows the room's own noise, so a fan or a hissy mic isn't taken for talking
+            // and she stops listening soon after you do.
+            double floor = -1;
             while (used < samples.Length)
             {
                 await mic.ReadExactlyAsync(frame, stop).ConfigureAwait(false);
@@ -243,17 +246,29 @@ namespace CapriDesktop
                     samples[used++] = sample;
                     energy += sample * sample;
                 }
-                bool sound = energy >= (long)Frame * 250 * 250;
+                double level = Math.Sqrt((double)energy / Frame);
+                if (floor < 0) floor = level;
+                bool sound = level >= Math.Max(150, floor * 2.2);
+                floor = level < floor ? floor * 0.7 + level * 0.3 : floor * 0.998 + level * 0.002;
                 quiet = sound ? 0 : quiet + 1;
                 if (!heard)
                 {
                     recentSound = ((recentSound << 1) | (sound ? 1u : 0u)) & SpeechWindow;
                     heard = BitOperations.PopCount(recentSound) >= 5;
                 }
-                if (!heard && used >= 4 * Rate) break;
+                if (!heard && used >= 6 * Rate) break;
                 if (heard && quiet >= 40) break;
             }
             return heard ? samples.AsSpan(0, used).ToArray() : Array.Empty<short>();
+        }
+
+        internal static string Device;
+        internal static string[] RecorderArguments()
+        {
+            var args = new List<string> { "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=50", "--client-name=Capri" };
+            string device = Device;
+            if (!string.IsNullOrWhiteSpace(device)) args.Add("--device=" + device);
+            return args.ToArray();
         }
 
         // Opened from the app menu she doesn't get the PATH a shell's .bashrc sets, so she also looks in the bin folder of a build

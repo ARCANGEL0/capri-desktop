@@ -61,8 +61,9 @@ namespace CapriDesktop
         }
 
         internal Task Start(string python, string manifest, NameListeningState initial,
-            Action<string> changed, Action<NameTranscript> final, Action<string> failed)
+            Action<string> changed, Action<NameTranscript> final, Action<string> failed, string[] aliases = null)
         {
+            string[] names = aliases ?? Array.Empty<string>();
             if (initial == null || string.IsNullOrWhiteSpace(initial.Identity) || string.IsNullOrWhiteSpace(initial.Source) || string.IsNullOrWhiteSpace(initial.Fingerprint))
                 throw new InvalidOperationException("Select the retained local decoder and an explicit physical microphone first.");
             lock (gate)
@@ -75,7 +76,7 @@ namespace CapriDesktop
                 updates = Channel.CreateBounded<StateUpdate>(new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
                 Channel<StateUpdate> channel = updates;
                 CancellationToken token = cancellation.Token;
-                running = Task.Run(() => Run(python, manifest, ticket, channel, token, changed, final, failed));
+                running = Task.Run(() => Run(python, manifest, names, ticket, channel, token, changed, final, failed));
                 return running;
             }
         }
@@ -141,7 +142,7 @@ namespace CapriDesktop
             catch (Exception) { Bridge.Kill(child); throw; }
         }
 
-        private async Task Run(string python, string manifest, int ticket, Channel<StateUpdate> channel, CancellationToken token,
+        private async Task Run(string python, string manifest, string[] names, int ticket, Channel<StateUpdate> channel, CancellationToken token,
             Action<string> changed, Action<NameTranscript> final, Action<string> failed)
         {
             Process child = null;
@@ -160,7 +161,7 @@ namespace CapriDesktop
                     if (ticket != generation || stopping) { Bridge.Kill(child); return; }
                     worker = child; initial = state; admitted = authority;
                 }
-                child.StandardInput.WriteLine(JsonSerializer.Serialize(new { source = initial.Source, fingerprint = initial.Fingerprint, manifest, generation = admitted, context = Context(initial) }));
+                child.StandardInput.WriteLine(JsonSerializer.Serialize(new { source = initial.Source, fingerprint = initial.Fingerprint, manifest, generation = admitted, context = Context(initial), aliases = names }));
                 child.StandardInput.Flush();
                 writer = SendUpdates(child, channel, token);
                 while (true)
