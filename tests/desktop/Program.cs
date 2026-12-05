@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Platform;
 
@@ -16,6 +17,12 @@ namespace CapriDesktop
         internal readonly IntPtr Handle;
         internal readonly string Title, Program;
         internal OpenWindow(IntPtr handle, string title, string program) { Handle = handle; Title = title; Program = program; }
+    }
+
+    internal sealed class ToolArguments
+    {
+        internal string Action, Screen, Position, Left, Top, Width, Height;
+        internal Func<bool> Current;
     }
 
     // The released Desk's KWin-only I/O seam is not exercised by this synthetic Hyprland suite.
@@ -78,7 +85,26 @@ namespace CapriDesktop
                     {
                         if (command.Contains("window.close") || command.Contains("closewindow")) Windows.Clear();
                         if (command.Contains("special:minimized")) Windows[0]["workspace"] = new JsonObject { ["id"] = -99, ["name"] = "special:minimized" };
+                        else if (command.Contains("window.move({workspace=") || command.Contains("movetoworkspacesilent"))
+                        {
+                            Match workspace = Regex.Match(command, @"workspace=""?(-?\d+)""?|movetoworkspacesilent (-?\d+)");
+                            int id = int.Parse(workspace.Groups[1].Success ? workspace.Groups[1].Value : workspace.Groups[2].Value);
+                            Windows[0]["workspace"] = new JsonObject { ["id"] = id, ["name"] = id.ToString() };
+                        }
                         else if (command.Contains("window.move")) Windows[0]["workspace"] = new JsonObject { ["id"] = 1, ["name"] = "1" };
+                        if (command.Contains("fullscreen_state") || command.Contains("fullscreenstate"))
+                        {
+                            bool on = command.Contains("internal=1") || Regex.IsMatch(command, @"fullscreenstate 1\b");
+                            Windows[0]["fullscreen"] = on ? 2 : 0;
+                            if (on) { Windows[0]["at"] = new JsonArray(0, 0); Windows[0]["size"] = new JsonArray(1920, 1080); }
+                        }
+                        if (command.Contains("window.float") || command.Contains("floatingwindow")) Windows[0]["floating"] = true;
+                        Match move = Regex.Match(command, @"window\.move\(\{x=(-?\d+),y=(-?\d+)|movewindowpixel exact (-?\d+) (-?\d+)");
+                        if (move.Success) Windows[0]["at"] = new JsonArray(int.Parse(move.Groups[1].Success ? move.Groups[1].Value : move.Groups[3].Value),
+                            int.Parse(move.Groups[2].Success ? move.Groups[2].Value : move.Groups[4].Value));
+                        Match size = Regex.Match(command, @"window\.resize\(\{x=(-?\d+),y=(-?\d+)|resizewindowpixel exact (-?\d+) (-?\d+)");
+                        if (size.Success) Windows[0]["size"] = new JsonArray(int.Parse(size.Groups[1].Success ? size.Groups[1].Value : size.Groups[3].Value),
+                            int.Parse(size.Groups[2].Success ? size.Groups[2].Value : size.Groups[4].Value));
                         if (command.Contains("dsp.focus") || command.Contains("focuswindow")) Active = 0x123;
                         if (command.Contains("cursor.move")) Pointer = new Point(100, 120);
                     }
@@ -206,6 +232,61 @@ namespace CapriDesktop
                 Check(!await service.SteerAsync(service.ListWindows().Single(), "close_tab", default), "No false native tab support");
                 Equal(0, fake.Dispatches.Count, "Unsupported action sends nothing");
             }
+        }
+
+        private static int JsonInt(JsonNode node) => int.Parse(node?.ToString() ?? "0", System.Globalization.CultureInfo.InvariantCulture);
+
+        private static async Task Arranging()
+        {
+            Fake fake = new Fake();
+            using HyprlandDesktop service = Service(fake);
+            OpenWindow selected = service.ListWindows().Single();
+            string snapped = service.Arrange(selected, new ToolArguments { Action = "snap_left" });
+            Check(snapped != null && snapped.StartsWith("Snapped"), "Native snap reported success: " + snapped);
+            Check(fake.Dispatches.Any(c => c.Contains("window.float")), "Native snap makes the window float before placing it");
+            Check(fake.Dispatches.Any(c => c.Contains("window.move({x=0,y=30")) && fake.Dispatches.Any(c => c.Contains("window.resize({x=960,y=1050")),
+                "Native snap sends exact logical move and resize dispatch");
+            Equal(0, JsonInt(fake.Windows[0]["at"]?[0]), "Native snap left edge");
+            Equal(30, JsonInt(fake.Windows[0]["at"]?[1]), "Native snap respects the reserved area");
+            Equal(960, JsonInt(fake.Windows[0]["size"]?[0]), "Native snap half width");
+            Equal(1050, JsonInt(fake.Windows[0]["size"]?[1]), "Native snap full work height");
+            selected = service.ListWindows().Single();
+            string restored = service.Arrange(selected, new ToolArguments { Action = "restore" });
+            Check(restored != null && restored.StartsWith("Restored"), "Native restore reported success: " + restored);
+            Equal(100, JsonInt(fake.Windows[0]["at"]?[0]), "Native restore left");
+            Equal(200, JsonInt(fake.Windows[0]["at"]?[1]), "Native restore top");
+            Equal(800, JsonInt(fake.Windows[0]["size"]?[0]), "Native restore width");
+            Equal(600, JsonInt(fake.Windows[0]["size"]?[1]), "Native restore height");
+            selected = service.ListWindows().Single();
+            string maximized = service.Arrange(selected, new ToolArguments { Action = "maximize" });
+            Check(maximized != null && maximized.StartsWith("Maximized"), "Native maximize reported success: " + maximized);
+            Check(fake.Dispatches.Any(c => c.Contains("fullscreen_state({internal=1,client=1")), "Native maximize uses exact fullscreen state dispatch");
+            Check(JsonInt(fake.Windows[0]["fullscreen"]) != 0, "Native maximize effect is visible");
+            selected = service.ListWindows().Single();
+            Check(service.Arrange(selected, new ToolArguments { Action = "restore" }).StartsWith("Restored"), "Native restore leaves full screen");
+            Equal(0, JsonInt(fake.Windows[0]["fullscreen"]), "Native restore clears fullscreen state");
+            selected = service.ListWindows().Single();
+            string pin = service.Arrange(selected, new ToolArguments { Action = "pin_on_top" });
+            Check(pin != null && pin.Contains("pin"), "Linux pinning stays unavailable: " + pin);
+            int beforeInvalid = fake.Dispatches.Count;
+            string invalid = service.Arrange(selected, new ToolArguments { Action = "move_to_screen", Screen = "nowhere" });
+            Check(invalid != null && invalid.Contains("screen"), "An unknown screen has an actionable refusal: " + invalid);
+            Equal(beforeInvalid, fake.Dispatches.Count, "An invalid arrange target sends no mutation");
+            Fake rejected = new Fake { Rejected = true };
+            using (HyprlandDesktop rejectedService = Service(rejected))
+            {
+                OpenWindow refused = rejectedService.ListWindows().Single();
+                string error = rejectedService.Arrange(refused, new ToolArguments { Action = "move", Position = "center" });
+                Check(error != null && error.Contains("rejected"), "A rejected arrange is reported: " + error);
+                Equal(1, rejected.Dispatches.Count, "A rejected arrange is not retried");
+            }
+            Fake fullscreen = new Fake();
+            fullscreen.Windows[0]["fullscreen"] = 2;
+            using HyprlandDesktop fullscreenService = Service(fullscreen);
+            OpenWindow alreadyFull = fullscreenService.ListWindows().Single();
+            string leftFull = fullscreenService.Arrange(alreadyFull, new ToolArguments { Action = "restore" });
+            Equal("Took the window out of full screen.", leftFull, "Restore with no remembered bounds leaves full screen");
+            Equal(0, JsonInt(fullscreen.Windows[0]["fullscreen"]), "Restore with no remembered bounds clears fullscreen");
         }
 
         private static async Task Revocation()
@@ -507,7 +588,7 @@ namespace CapriDesktop
             Console.WriteLine("NOT_APPLICABLE_TO_RELEASED_UI: MainframePlacement (historical owned UI API absent; exact excluded source retained)");
             Console.WriteLine("NOT_APPLICABLE_TO_RELEASED_UI: OwnedPlacementPostconditions (historical owned UI API absent; exact excluded source retained)");
             Console.WriteLine("NOT_APPLICABLE_TO_RELEASED_UI: OwnedChatFocus (historical owned UI API absent; exact excluded source retained)");
-                await VerifierPointerChecks(); Geometry(); await VisibilityAndLedges(); await WindowActions(); await Revocation(); await PointerAndFailure(); Envelope(); await SocketTransport();
+                await VerifierPointerChecks(); Geometry(); await VisibilityAndLedges(); await WindowActions(); await Arranging(); await Revocation(); await PointerAndFailure(); Envelope(); await SocketTransport();
                 await SnapshotPublication(); await SpanningFloating(); await RestoreRebind(); await PetPlacement();
                 Console.WriteLine(JsonSerializer.Serialize(new { status = "PASS", checks, scope = "synthetic native desktop fixtures; no live mutation, pixels, audio or input" }));
                 return 0;

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Avalonia;
 
 namespace CapriDesktop
@@ -139,6 +140,180 @@ namespace CapriDesktop
                 W = m.Logical.Width, H = m.Logical.Height, m.Scale, m.Transform, m.Workspace, m.SpecialWorkspace,
                 WorkX = m.WorkingArea.X, WorkY = m.WorkingArea.Y, WorkW = m.WorkingArea.Width, WorkH = m.WorkingArea.Height }));
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+        }
+    }
+
+    // Works out where a window should go for each app_window action, in compositor coordinates.
+    // Nothing here talks to Hyprland. HyprlandDesktop sends the result and checks that it landed.
+    internal static class HyprlandArrange
+    {
+        internal static readonly string[] Actions = { "maximize", "restore", "snap_left", "snap_right", "snap_top", "snap_bottom", "move_to_screen", "move", "resize" };
+        private static readonly string[] Spots = { "center", "top_left", "top_right", "bottom_left", "bottom_right" };
+
+        internal static bool Near(Rect a, Rect b, double tolerance)
+        {
+            return Math.Abs(a.X - b.X) <= tolerance && Math.Abs(a.Y - b.Y) <= tolerance &&
+                Math.Abs(a.Width - b.Width) <= tolerance && Math.Abs(a.Height - b.Height) <= tolerance;
+        }
+
+        internal static string Target(HyprlandSnapshot state, HyprlandWindow window, ToolArguments args, out Rect wanted, out HyprlandOutput output)
+        {
+            wanted = window.Logical;
+            output = Array.Find(state.Outputs, m => m.Id == window.Monitor) ?? state.Outputs[0];
+            string action = args.Action;
+            int on = Under(window.Logical, state.Outputs);
+            if (on < 0) on = Array.IndexOf(state.Outputs, output);
+            int to = on;
+            if (!string.IsNullOrWhiteSpace(args.Screen) || action == "move_to_screen")
+            {
+                to = Pick(state, on, args.Screen);
+                if (to < 0 || to >= state.Outputs.Length) return "I couldn't find that screen.";
+            }
+            output = state.Outputs[to];
+            Rect work = output.WorkingArea;
+            Rect from = to == on ? window.Logical : Carried(window.Logical, state.Outputs[on].WorkingArea, work);
+            if (action == "move_to_screen") { wanted = from; return null; }
+            if (action == "maximize") { wanted = work; return null; }
+            if (action.StartsWith("snap_", StringComparison.Ordinal))
+            {
+                string side = action.Substring(5);
+                double halfWidth = work.Width / 2, halfHeight = work.Height / 2;
+                wanted = side == "left" ? new Rect(work.X, work.Y, halfWidth, work.Height) :
+                    side == "right" ? new Rect(work.X + halfWidth, work.Y, work.Width - halfWidth, work.Height) :
+                    side == "top" ? new Rect(work.X, work.Y, work.Width, halfHeight) :
+                    new Rect(work.X, work.Y + halfHeight, work.Width, work.Height - halfHeight);
+                return null;
+            }
+            if (action == "move")
+            {
+                double width = Math.Min(from.Width, work.Width), height = Math.Min(from.Height, work.Height);
+                string spot = (args.Position ?? "").Trim().ToLowerInvariant().Replace(' ', '_').Replace('-', '_').Replace("centre", "center");
+                double x = from.X, y = from.Y;
+                if (Array.IndexOf(Spots, spot) >= 0)
+                {
+                    x = spot.EndsWith("left", StringComparison.Ordinal) ? work.X : spot.EndsWith("right", StringComparison.Ordinal) ? work.Right - width : work.X + (work.Width - width) / 2;
+                    y = spot.StartsWith("top", StringComparison.Ordinal) ? work.Y : spot.StartsWith("bottom", StringComparison.Ordinal) ? work.Bottom - height : work.Y + (work.Height - height) / 2;
+                }
+                else if (!string.IsNullOrWhiteSpace(args.Left) || !string.IsNullOrWhiteSpace(args.Top))
+                {
+                    double? left = Measure(args.Left, from.X - work.X, work.Width, true), top = Measure(args.Top, from.Y - work.Y, work.Height, true);
+                    if (!left.HasValue || !top.HasValue) return "Give a place in pixels, a percent, or a change like +100 for left and top.";
+                    x = work.X + left.Value; y = work.Y + top.Value;
+                }
+                else if (to == on) return "Give a spot like center, a screen, or left and top.";
+                wanted = Inside(new Rect(x, y, width, height), work);
+                return null;
+            }
+            if (action == "resize")
+            {
+                double? width = Measure(args.Width, from.Width, work.Width, false), height = Measure(args.Height, from.Height, work.Height, false);
+                if (!width.HasValue || !height.HasValue) return "Give a size in pixels, a percent, or a change like +20% for width and height.";
+                double w = Math.Min(work.Width, Math.Max(Math.Min(120, work.Width), width.Value));
+                double h = Math.Min(work.Height, Math.Max(Math.Min(120, work.Height), height.Value));
+                wanted = Inside(new Rect(from.Center.X - w / 2, from.Center.Y - h / 2, w, h), work);
+                return null;
+            }
+            return "That window action isn't available here.";
+        }
+
+        private static int Pick(HyprlandSnapshot state, int current, string which)
+        {
+            string said = Regex.Replace((which ?? "").Trim().ToLowerInvariant(), @"\b(?:the|my|your|ur|to|on|onto|(?:monitor|screen|display)s?|number|no)\b|[#.]", " ");
+            said = Regex.Replace(Regex.Replace(said, @"\s+", " ").Trim(), @"(?<=\w) one$", "");
+            HyprlandOutput[] outputs = state.Outputs;
+            for (int i = 0; i < outputs.Length; i++)
+            {
+                if (string.Equals(outputs[i].Name, said, StringComparison.OrdinalIgnoreCase) || said == (i + 1).ToString(CultureInfo.InvariantCulture) ||
+                    said == "screen " + (i + 1).ToString(CultureInfo.InvariantCulture) || said == outputs[i].Id.ToString(CultureInfo.InvariantCulture)) return i;
+            }
+            int[] x = new int[outputs.Length], y = new int[outputs.Length];
+            int primary = 0, pointed = current;
+            for (int i = 0; i < outputs.Length; i++)
+            {
+                x[i] = (int)Math.Round(outputs[i].Logical.Center.X);
+                y[i] = (int)Math.Round(outputs[i].Logical.Center.Y);
+                if (outputs[i].Focused) primary = i;
+                if (outputs[i].Logical.Contains(state.Pointer)) pointed = i;
+            }
+            List<int> order = new List<int>();
+            for (int i = 0; i < outputs.Length; i++) order.Add(i);
+            order.Sort(delegate(int a, int b) { return x[a] != x[b] ? x[a].CompareTo(x[b]) : y[a].CompareTo(y[b]); });
+            if (Regex.IsMatch(said, @"^(here|this|mouse|cursor|pointer)$")) return pointed;
+            if (Regex.IsMatch(said, @"^(main|primary)$")) return primary;
+            if (said == "last") return order[order.Count - 1];
+            string[] words = { "first|1st|one", "second|2nd|two", "third|3rd|three", "fourth|4th|four" };
+            int number = Regex.IsMatch(said, @"^\d$") ? said[0] - '0' : 0;
+            for (int i = 0; i < words.Length; i++) if (Regex.IsMatch(said, "^(" + words[i] + ")$")) number = i + 1;
+            if (number > 0) return number <= order.Count ? order[number - 1] : -1;
+            if (order.Count < 2 || current < 0 || current >= order.Count) return -1;
+            int place = order.IndexOf(current);
+            if (Regex.IsMatch(said, @"^(previous|back)$")) return order[(place + order.Count - 1) % order.Count];
+            Match way = Regex.Match(said, @"^(?:(left)|(right)|(top|upper|up|above)|(bottom|lower|down|below))$");
+            if (!way.Success) return order[(place + 1) % order.Count];
+            int best = -1;
+            double nearest = double.MaxValue;
+            for (int i = 0; i < order.Count; i++)
+            {
+                int index = order[i];
+                long dx = x[index] - x[current], dy = y[index] - y[current];
+                bool fits = way.Groups[1].Success ? dx < 0 : way.Groups[2].Success ? dx > 0 : way.Groups[3].Success ? dy < 0 : dy > 0;
+                if (index == current || !fits || dx * dx + dy * dy >= nearest) continue;
+                nearest = dx * dx + dy * dy;
+                best = index;
+            }
+            return best;
+        }
+
+        private static int Under(Rect bounds, HyprlandOutput[] outputs)
+        {
+            int best = 0;
+            long most = -1;
+            double nearest = double.MaxValue;
+            for (int i = 0; i < outputs.Length; i++)
+            {
+                Rect screen = outputs[i].Logical;
+                long area = (long)(Math.Max(0, Math.Min(bounds.Right, screen.Right) - Math.Max(bounds.X, screen.X)) *
+                    Math.Max(0, Math.Min(bounds.Bottom, screen.Bottom) - Math.Max(bounds.Y, screen.Y)));
+                double dx = bounds.Center.X - screen.Center.X, dy = bounds.Center.Y - screen.Center.Y;
+                if (area > most || area == most && dx * dx + dy * dy < nearest) { best = i; most = area; nearest = dx * dx + dy * dy; }
+            }
+            return best;
+        }
+
+        private static Rect Carried(Rect bounds, Rect a, Rect b)
+        {
+            bool filling = (Math.Abs(bounds.Width - a.Width) <= 8 || Math.Abs(bounds.Width - a.Width / 2) <= 8) &&
+                (Math.Abs(bounds.Height - a.Height) <= 8 || Math.Abs(bounds.Height - a.Height / 2) <= 8) &&
+                (Math.Abs(bounds.X - a.X) <= 8 || Math.Abs(bounds.Right - a.Right) <= 8) &&
+                (Math.Abs(bounds.Y - a.Y) <= 8 || Math.Abs(bounds.Bottom - a.Bottom) <= 8);
+            if (filling && a.Width > 0 && a.Height > 0)
+            {
+                double x = b.X + (bounds.X - a.X) * b.Width / a.Width, y = b.Y + (bounds.Y - a.Y) * b.Height / a.Height;
+                double right = b.X + (bounds.Right - a.X) * b.Width / a.Width, bottom = b.Y + (bounds.Bottom - a.Y) * b.Height / a.Height;
+                return new Rect(x, y, right - x, bottom - y);
+            }
+            double width = Math.Min(bounds.Width, b.Width), height = Math.Min(bounds.Height, b.Height);
+            double across = a.Width > bounds.Width ? (bounds.X - a.X) / (a.Width - bounds.Width) : 0.5;
+            double down = a.Height > bounds.Height ? (bounds.Y - a.Y) / (a.Height - bounds.Height) : 0.5;
+            return new Rect(b.X + (b.Width - width) * Math.Clamp(across, 0, 1), b.Y + (b.Height - height) * Math.Clamp(down, 0, 1), width, height);
+        }
+
+        private static double? Measure(string said, double now, double whole, bool place)
+        {
+            string text = Regex.Replace((said ?? "").Trim().ToLowerInvariant(), @"\s+|px$|pixels?$", "");
+            if (text.Length == 0) return now;
+            Match found = Regex.Match(text, @"^(?<sign>[+-])?(?<n>\d{1,5}(?:\.\d+)?)(?<percent>%)?$");
+            if (!found.Success) return null;
+            double n = double.Parse(found.Groups["n"].Value, CultureInfo.InvariantCulture);
+            string sign = found.Groups["sign"].Value;
+            double amount = found.Groups["percent"].Success ? (sign.Length > 0 && !place ? now : whole) * n / 100 : n;
+            return sign == "+" ? now + amount : sign == "-" ? now - amount : amount;
+        }
+
+        private static Rect Inside(Rect bounds, Rect work)
+        {
+            return new Rect(Math.Max(work.X, Math.Min(bounds.X, work.Right - bounds.Width)),
+                Math.Max(work.Y, Math.Min(bounds.Y, work.Bottom - bounds.Height)), bounds.Width, bounds.Height);
         }
     }
 

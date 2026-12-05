@@ -11,6 +11,9 @@ namespace CapriDesktop
             Hands.NativeDirect = mac ? null : LinuxRoutes.Direct;
             Hands.NativeRequest = mac ? Request : LinuxRoutes.Request;
             Hands.NativeWindow = mac ? null : LinuxRoutes.Window;
+            HyprlandDesktop desktop = mac ? null : HyprlandDesktop.Current;
+            Hands.NativeArrange = desktop == null ? null : desktop.Arrange;
+            Hands.ArrangeAvailable = desktop == null ? null : () => desktop != null;
             Hands.NativeSystem = mac ? null : LinuxRoutes.System;
             Hands.NativeWebsite = mac ? Website : LinuxRoutes.Website;
         }
@@ -39,6 +42,8 @@ namespace CapriDesktop
             Func<string, ToolArguments> directWas = Hands.NativeDirect;
             Func<string, KeyValuePair<string, ToolArguments>> requestWas = Hands.NativeRequest;
             Func<ToolArguments, string> windowWas = Hands.NativeWindow, systemWas = Hands.NativeSystem, websiteWas = Hands.NativeWebsite;
+            Func<OpenWindow, ToolArguments, string> arrangeWas = Hands.NativeArrange;
+            Func<bool> arrangeAvailableWas = Hands.ArrangeAvailable;
             Func<string, string[], string> runWas = Music.Run;
             Func<ToolArguments, string> jobWas = Hands.NativeTerminalJob;
             Func<bool> terminalWas = Hands.TerminalAvailable;
@@ -141,6 +146,7 @@ namespace CapriDesktop
             {
                 Hands.NativeDirect = directWas; Hands.NativeRequest = requestWas;
                 Hands.NativeWindow = windowWas; Hands.NativeSystem = systemWas; Hands.NativeWebsite = websiteWas;
+                Hands.NativeArrange = arrangeWas; Hands.ArrangeAvailable = arrangeAvailableWas;
                 Music.Run = runWas; Hands.NativeTerminalJob = jobWas; Hands.TerminalAvailable = terminalWas;
                 Watching.Quiet = quietWas;
                 Hands.Run = openWas; Hands.OnMac = macWas;

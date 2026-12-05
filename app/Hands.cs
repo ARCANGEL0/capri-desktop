@@ -2727,6 +2727,7 @@ namespace CapriDesktop
         private static readonly string[] WindowsTools = { "draw", "desktop_icons", "watch_along", "gaming_mode", "clip", "mini_game", "workspace", "listen", "voice_chat" };
         // Her window tool's arranging, still missing on Linux.
         private static readonly string[] WindowsArranging = { "maximize", "restore", "snap_left", "snap_right", "snap_top", "snap_bottom", "move_to_screen", "move", "resize", "pin_on_top", "unpin" };
+        private const string LinuxPin = "Linux doesn't let me pin another app's window on top yet.";
 #endif
 
         // What can't work here, as a tool or "tool:choice" and why, in the order her line about it lists them. A brain that can't
@@ -2765,8 +2766,13 @@ namespace CapriDesktop
             for (int i = 0; i < Shortcuts.GetLength(0); i++)
                 if (Array.IndexOf(OnMac ? MacPresses : LinuxPresses, Shortcuts[i, 0]) < 0) missing.Add(new[] { "shortcut:" + Shortcuts[i, 0], OnlyWindows });
             foreach (string move in WindowsMoves) missing.Add(new[] { "move_yourself:" + move, OnlyWindows });
+            bool arranging = !OnMac && ArrangeAvailable != null && ArrangeAvailable();
             foreach (string arrange in WindowsArranging)
-                if (!OnMac || arrange == "pin_on_top" || arrange == "unpin") missing.Add(new[] { "app_window:" + arrange, OnMac ? "macOS cannot pin another app's window" : OnlyWindows });
+            {
+                bool pinning = arrange == "pin_on_top" || arrange == "unpin";
+                if ((OnMac || arranging) && !pinning) continue;
+                missing.Add(new[] { "app_window:" + arrange, OnMac ? "macOS cannot pin another app's window" : arranging ? LinuxPin : OnlyWindows });
+            }
             foreach (string tool in WindowsTools) if (tool != "draw" || !OnMac) missing.Add(new[] { tool, OnlyWindows });
             if (!OnMac)
             {
@@ -3113,6 +3119,7 @@ namespace CapriDesktop
         {
 #if CROSS
             if (OnMac && (key == "app_window:pin_on_top" || key == "app_window:unpin")) return column == 1 ? "pinning other apps' windows" : "macOS doesn't let me pin another app's window on top.";
+            if (!OnMac && ArrangeAvailable != null && ArrangeAvailable() && (key == "app_window:pin_on_top" || key == "app_window:unpin")) return column == 1 ? "pinning other apps' windows" : LinuxPin;
 #endif
             if (key.StartsWith("capri_settings:", StringComparison.Ordinal)) return column == 1 ? "the other Capri settings" : "That Capri setting is only on Windows for now.";
             for (int i = 0; i < Gaps.GetLength(0); i++) if (Gaps[i, 0] == key) return Gaps[i, column];
@@ -4384,6 +4391,8 @@ namespace CapriDesktop
         internal static Func<string, ToolArguments> NativeDirect;
         internal static Func<string, KeyValuePair<string, ToolArguments>> NativeRequest;
         internal static Func<ToolArguments, string> NativeWindow;
+        internal static Func<OpenWindow, ToolArguments, string> NativeArrange;
+        internal static Func<bool> ArrangeAvailable;
         internal static Func<ToolArguments, string> NativeSystem;
         internal static Func<ToolArguments, string> NativeTerminal, NativeTerminalJob;
         internal static Func<bool> TerminalAvailable;
@@ -7273,7 +7282,8 @@ namespace CapriDesktop
                 return all ? "Closed " + wanted + "." : "Asked " + wanted + " to close, but it's still open. It might be asking you to save.";
             }
 #if CROSS
-            return ArrangeLine;
+            string arranged = NativeArrange == null ? null : NativeArrange(top[0], args);
+            return arranged ?? ArrangeLine;
 #else
             return Arrange.Do(top[0], wanted, args);
 #endif

@@ -36,6 +36,7 @@ namespace CapriDesktop
         private readonly Func<TimeSpan, CancellationToken, Task> delay;
         private readonly Dictionary<OpenWindow, WindowTicket> tickets = new Dictionary<OpenWindow, WindowTicket>();
         private readonly Dictionary<long, (string Identity, int Workspace)> minimized = new Dictionary<long, (string, int)>();
+        private readonly Dictionary<long, (string Identity, Rect Bounds)> arranged = new Dictionary<long, (string, Rect)>();
         private readonly Task events, refresh;
         private HyprlandSnapshot snapshot;
         private HyprlandSnapshot visual;
@@ -429,6 +430,139 @@ namespace CapriDesktop
             finally { actions.Release(); }
         }
 
+        internal string Arrange(OpenWindow window, ToolArguments args) => ArrangeAsync(window, args, CancellationToken.None).GetAwaiter().GetResult();
+
+        // Arranges one window for her app_window tool. The window has to come from a fresh ticket (the list she
+        // just read), it's checked against the live state before anything is sent, and the result is verified
+        // afterwards, so a window that changed in between is never moved by mistake.
+        internal async Task<string> ArrangeAsync(OpenWindow window, ToolArguments args, CancellationToken cancellation)
+        {
+            if (window == null || args == null) return null;
+            if (args.Action == "pin_on_top" || args.Action == "unpin") return "Linux doesn't let me pin another app's window on top yet.";
+            if (Array.IndexOf(HyprlandArrange.Actions, args.Action) < 0) return null;
+            await actions.WaitAsync(cancellation).ConfigureAwait(false);
+            try
+            {
+                WindowTicket ticket;
+                lock (tickets)
+                {
+                    if (!tickets.Remove(window, out ticket)) throw new InvalidOperationException("Choose a fresh window from the current list.");
+                }
+                if (clock() - ticket.At > 15000) throw new InvalidOperationException("Window selection expired; refresh the list.");
+                await EnsureDialect(cancellation).ConfigureAwait(false);
+                HyprlandSnapshot state = await CaptureSnapshotAsync(cancellation).ConfigureAwait(false);
+                HyprlandWindow target = Validate(ticket, state, true);
+                if (target.Hidden || target.GroupSize > 1 || target.WorkspaceName == "special:minimized")
+                    throw new InvalidOperationException("Restore or unminimize this window with the compositor, then refresh the list.");
+                if (args.Current != null && !args.Current()) return "The window request was cancelled.";
+                if (args.Action == "restore") return await RestoreAsync(ticket, target, state, cancellation).ConfigureAwait(false);
+                string problem = HyprlandArrange.Target(state, target, args, out Rect wanted, out HyprlandOutput output);
+                if (problem != null) return problem;
+                if (args.Action == "maximize")
+                    await DispatchWindow(FullscreenWindow(target, true), ticket, target, cancellation).ConfigureAwait(false);
+                else
+                {
+                    if (target.Fullscreen != 0) await DispatchWindow(FullscreenWindow(target, false), ticket, target, cancellation).ConfigureAwait(false);
+                    if (!target.Floating) await DispatchWindow(FloatWindow(target), ticket, target, cancellation).ConfigureAwait(false);
+                    if (args.Action == "move_to_screen") await DispatchWindow(MoveWorkspace(target, output.Workspace.ToString(CultureInfo.InvariantCulture)), ticket, target, cancellation).ConfigureAwait(false);
+                    await DispatchWindow(MoveWindow(target, wanted), ticket, target, cancellation).ConfigureAwait(false);
+                    await DispatchWindow(ResizeWindow(target, wanted), ticket, target, cancellation).ConfigureAwait(false);
+                }
+                HyprlandWindow observed = await VerifyArrange(ticket, cancellation, args.Action == "maximize" ? (Rect?)null : wanted,
+                    args.Action == "maximize" ? null : output.Workspace, args.Action == "maximize" ? true : (bool?)false).ConfigureAwait(false);
+                if (args.Action == "maximize" || args.Action.StartsWith("snap_", StringComparison.Ordinal)) arranged[target.Address] = (ticket.Identity, target.Logical);
+                Volatile.Write(ref lastError, null);
+                return Line(args.Action, observed, args.Action == "move_to_screen" ? output.Name : null);
+            }
+            catch (OperationCanceledException)
+            {
+                Volatile.Write(ref lastError, "Window arranging stopped; an already dispatched effect may have occurred.");
+                throw;
+            }
+            catch (Exception error) { Volatile.Write(ref lastError, error.Message); return error.Message; }
+            finally { actions.Release(); }
+        }
+
+        // Restore puts back the bounds she saw before her own snap or maximize. A window she never arranged can
+        // only be taken out of fullscreen.
+        private async Task<string> RestoreAsync(WindowTicket ticket, HyprlandWindow target, HyprlandSnapshot state, CancellationToken cancellation)
+        {
+            bool remembered = arranged.TryGetValue(target.Address, out var saved) && saved.Identity == ticket.Identity;
+            if (!remembered && target.Fullscreen == 0) return "I don't have earlier bounds for that window.";
+            if (target.Fullscreen != 0) await DispatchWindow(FullscreenWindow(target, false), ticket, target, cancellation).ConfigureAwait(false);
+            if (!remembered)
+            {
+                await VerifyArrange(ticket, cancellation, null, null, false).ConfigureAwait(false);
+                Volatile.Write(ref lastError, null);
+                return "Took the window out of full screen.";
+            }
+            HyprlandOutput output = Array.Find(state.Outputs, m => m.Id == target.Monitor) ?? state.Outputs[0];
+            if (!target.Floating) await DispatchWindow(FloatWindow(target), ticket, target, cancellation).ConfigureAwait(false);
+            await DispatchWindow(MoveWindow(target, saved.Bounds), ticket, target, cancellation).ConfigureAwait(false);
+            await DispatchWindow(ResizeWindow(target, saved.Bounds), ticket, target, cancellation).ConfigureAwait(false);
+            HyprlandWindow observed = await VerifyArrange(ticket, cancellation, saved.Bounds, null, false).ConfigureAwait(false);
+            arranged.Remove(target.Address);
+            Volatile.Write(ref lastError, null);
+            return "Restored the window: " + Line(observed.Logical);
+        }
+
+        private async Task<HyprlandWindow> VerifyArrange(WindowTicket ticket, CancellationToken cancellation, Rect? wanted, int? workspace, bool? fullscreen)
+        {
+            for (int attempt = 0; attempt < 15; attempt++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                HyprlandSnapshot state = await CaptureSnapshotAsync(cancellation).ConfigureAwait(false);
+                HyprlandWindow observed = Validate(ticket, state, false);
+                bool fits = (!fullscreen.HasValue || (observed.Fullscreen != 0) == fullscreen.Value) &&
+                    (!workspace.HasValue || observed.Workspace == workspace.Value) &&
+                    (!wanted.HasValue || HyprlandArrange.Near(observed.Logical, wanted.Value, 12));
+                if (fits) return observed;
+                await delay(TimeSpan.FromMilliseconds(50), cancellation).ConfigureAwait(false);
+            }
+            throw new InvalidOperationException("The compositor accepted the request, but its effect was not verified.");
+        }
+
+        private string FullscreenWindow(HyprlandWindow target, bool on)
+        {
+            int flag = on ? 1 : 0;
+            return lua.Value ? "hl.dsp.window.fullscreen_state({internal=" + flag + ",client=" + flag + ",window=\"" + target.Selector + "\"})"
+                : "fullscreenstate " + flag + " " + flag + "," + target.Selector;
+        }
+
+        private string FloatWindow(HyprlandWindow target)
+        {
+            return lua.Value ? "hl.dsp.window.float({action=\"set\",window=\"" + target.Selector + "\"})" : "floatingwindow " + target.Selector;
+        }
+
+        private string MoveWindow(HyprlandWindow target, Rect to)
+        {
+            string x = Number(to.X), y = Number(to.Y);
+            return lua.Value ? "hl.dsp.window.move({x=" + x + ",y=" + y + ",window=\"" + target.Selector + "\"})"
+                : "movewindowpixel exact " + x + " " + y + "," + target.Selector;
+        }
+
+        private string ResizeWindow(HyprlandWindow target, Rect to)
+        {
+            string width = Number(to.Width), height = Number(to.Height);
+            return lua.Value ? "hl.dsp.window.resize({x=" + width + ",y=" + height + ",window=\"" + target.Selector + "\"})"
+                : "resizewindowpixel exact " + width + " " + height + "," + target.Selector;
+        }
+
+        private static string Number(double value)
+        {
+            if (!double.IsFinite(value) || Math.Abs(value) > 1000000) throw new InvalidOperationException("The requested window bounds are outside the desktop.");
+            return Math.Round(value).ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static string Line(Rect bounds) { return Math.Round(bounds.Width) + " x " + Math.Round(bounds.Height) + " at " + Math.Round(bounds.X) + ", " + Math.Round(bounds.Y) + "."; }
+
+        private static string Line(string action, HyprlandWindow observed, string screen)
+        {
+            string where = string.IsNullOrEmpty(screen) ? "" : " to " + screen;
+            string verb = action == "maximize" ? "Maximized" : action == "restore" ? "Restored" : action.StartsWith("snap_", StringComparison.Ordinal) ? "Snapped" : action == "resize" ? "Resized" : "Moved";
+            return verb + " the window" + where + ": " + Line(observed.Logical);
+        }
+
         private HyprlandWindow Validate(WindowTicket ticket, HyprlandSnapshot state, bool geometry)
         {
             if (state.Locked || ticket.Session != state.SessionId || state.SessionId != SessionId || ticket.Layout != state.LayoutId || clock() - ticket.At > 15000)
@@ -537,7 +671,8 @@ namespace CapriDesktop
             }
             // With one output and one screen there's nothing to tell apart, so they're the same display even when
             // their reported sizes don't line up.
-            if (bound.Count == 0 && state.Outputs.Length == 1 && screens.Count == 1)
+            if (bound.Count == 0 && state.Outputs.Length == 1 && screens.Count == 1 &&
+                (mappedLayout == null || mappedLayout == state.LayoutId && mappedSession == state.SessionId))
                 bound.Add(new HyprlandDisplayMap(state.Outputs[0], screens[0].Bounds));
             maps = bound.ToArray();
             mappedLayout = state.LayoutId; mappedSession = state.SessionId;
