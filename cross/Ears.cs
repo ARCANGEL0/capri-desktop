@@ -20,7 +20,6 @@ namespace CapriDesktop
     {
         private const int Rate = 16000;
         private const int Frame = Rate / 50;
-        private const uint SpeechWindow = (1u << 15) - 1;
         private const uint CloseOnExec = 1;
         private const string Recorder = "parec";
         private const string Recognizer = "sherpa-onnx-offline";
@@ -37,11 +36,28 @@ namespace CapriDesktop
         {
             stop.ThrowIfCancellationRequested();
             string provider = sttProvider == null ? null : ProviderId(sttProvider());
-            if (string.IsNullOrEmpty(provider) || provider == "parakeet")
-            {
-                return await LocalListen(decoding, stop);
-            }
-            return await CloudListen(decoding, stop, provider);
+            string text = string.IsNullOrEmpty(provider) || provider == "parakeet"
+                ? await LocalListen(decoding, stop) : await CloudListen(decoding, stop, provider);
+            return Hallucinated(text, voicedSeconds) ? "" : text;
+        }
+
+        private static double voicedSeconds;
+
+        private static readonly HashSet<string> SilencePhrases = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "thank you", "thank you so much", "thank you very much", "thanks", "thanks for watching", "thank you for watching",
+            "you", "bye", "bye bye", "so", "hmm", "uh", "um", "oh", "please subscribe", "like and subscribe",
+            "subtitles by the amaraorg community", "thanks for listening", "thank you for listening",
+        };
+
+        // Cloud speech-to-text often hears "thank you" or "thanks for watching" in noise. When the clip had
+        // little real voice in it, those stock lines count as nothing said.
+        internal static bool Hallucinated(string text, double voiced)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string bare = Regex.Replace(text.ToLowerInvariant(), @"[^\p{L}\p{N} ]+", "").Trim();
+            bare = Regex.Replace(bare, @"\s+", " ");
+            return bare.Length == 0 || voiced < 1.2 && SilencePhrases.Contains(bare);
         }
 
         // Turns what was picked in Mainframe into a provider id. Auto and Local Parakeet both mean her local ears.
@@ -486,8 +502,12 @@ namespace CapriDesktop
         {
             short[] samples = new short[15 * Rate];
             byte[] frame = new byte[Frame * 2];
-            int used = 0, quiet = 0;
-            uint recentSound = 0;
+            int used = 0, quiet = 0, first = -1, run = 0, voicedFrames = 0;
+            // A 280 Hz high-pass: speech sits above it, fan drone and mains hum below. The clip she sends
+            // to speech-to-text is the filtered one too.
+            double w = 2 * Math.PI * 280 / Rate, a = Math.Sin(w) / Math.Sqrt(2), c = Math.Cos(w), a0 = 1 + a;
+            double b0 = (1 + c) / 2 / a0, b1 = -(1 + c) / a0, a1 = -2 * c / a0, a2 = (1 - a) / a0;
+            double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
             bool heard = false;
             // The floor follows the room's own noise, so a fan or a hissy mic isn't taken for talking
             // and she stops listening soon after you do.
@@ -499,7 +519,10 @@ namespace CapriDesktop
                 long energy = 0;
                 for (int i = 0; i < Frame; i++)
                 {
-                    short sample = BinaryPrimitives.ReadInt16LittleEndian(frame.AsSpan(i * 2, 2));
+                    double input = BinaryPrimitives.ReadInt16LittleEndian(frame.AsSpan(i * 2, 2));
+                    double output = b0 * input + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+                    x2 = x1; x1 = input; y2 = y1; y1 = output;
+                    short sample = (short)Math.Clamp(Math.Round(output), short.MinValue, short.MaxValue);
                     samples[used++] = sample;
                     energy += sample * sample;
                 }
@@ -507,16 +530,20 @@ namespace CapriDesktop
                 if (floor < 0) floor = level;
                 bool sound = level >= Math.Max(150, floor * 2.2);
                 floor = level < floor ? floor * 0.7 + level * 0.3 : floor * 0.998 + level * 0.002;
-                quiet = sound ? 0 : quiet + 1;
-                if (!heard)
-                {
-                    recentSound = ((recentSound << 1) | (sound ? 1u : 0u)) & SpeechWindow;
-                    heard = BitOperations.PopCount(recentSound) >= 5;
-                }
+                run = sound ? run + 1 : 0;
+                bool voiced = run >= 3;
+                if (voiced) voicedFrames += run == 3 ? 3 : 1;
+                quiet = voiced ? 0 : quiet + 1;
+                if (voiced && first < 0) first = used - Frame * run;
+                // Speech means 120 ms of sound in a row. A key click is one or two frames.
+                if (!heard) heard = run >= 6;
                 if (!heard && used >= 6 * Rate) break;
                 if (heard && quiet >= 40) break;
             }
-            return heard ? samples.AsSpan(0, used).ToArray() : Array.Empty<short>();
+            int from = Math.Max(0, first - Rate / 2);
+            voicedSeconds = voicedFrames * (double)Frame / Rate;
+            if (voicedSeconds < 0.3) heard = false;
+            return heard ? samples.AsSpan(from, used - from).ToArray() : Array.Empty<short>();
         }
 
         internal static string Device;
