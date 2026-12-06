@@ -1,0 +1,28 @@
+{
+  "mcpServers": {
+    "desktop": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/../cybershell/utils/desktop.py"]
+    },
+    "system": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/../cybershell/utils/system.py"]
+    },
+    "vision": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/../cybershell/utils/vision.py"]
+    },
+    "files": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/../cybershell/utils/files.py"]
+    },
+    "husk": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/../cybershell/utils/husk_bridge.py"]
+    },
+    "possession": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/../cybershell/utils/possession.py"]
+    }
+  }
+}
