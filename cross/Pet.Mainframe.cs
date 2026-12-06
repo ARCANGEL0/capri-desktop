@@ -602,7 +602,6 @@ namespace CapriDesktop
         private int CloudTierFor(string kind, int tier)
         {
             if (!Cloud.MediumKind(kind)) return 2;
-            if (kind == "nvidia") return 1;
             if (tier == 1 || tier == 2) return tier;
             return Brain.Remote?.Kind == kind && MainframeTier == 2 ? 2 : 1;
         }

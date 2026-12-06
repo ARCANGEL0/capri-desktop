@@ -167,8 +167,8 @@ class Decoder:
                 del self.wake_frames[:2560]
                 scores = self.wake.predict(self.np.frombuffer(frame, dtype="<i2"))
                 score = float(scores["hey_jarvis_v0.1"])
-                self.wake_hits = self.wake_hits + 1 if score >= 0.6 else 0
-                if self.wake_hits >= 2 and self.total_samples - self.last_wake_sample >= 32000:
+                self.wake_hits = self.wake_hits + 1 if score >= 0.45 else 0
+                if self.wake_hits >= 1 and self.total_samples - self.last_wake_sample >= 16000:
                     self.last_wake_sample = self.total_samples
                     self.wake_hits = 0
                     # Two-step activation: discard the wake phrase's acoustic
