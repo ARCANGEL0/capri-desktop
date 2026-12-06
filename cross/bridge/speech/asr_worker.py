@@ -161,21 +161,13 @@ class Decoder:
         if self.closed_gate:
             return
         if self.wake_active:
-            self.wake_frames.extend(pcm)
-            while len(self.wake_frames) >= 2560:
-                frame = bytes(self.wake_frames[:2560])
-                del self.wake_frames[:2560]
-                scores = self.wake.predict(self.np.frombuffer(frame, dtype="<i2"))
-                score = float(scores["hey_jarvis_v0.1"])
-                self.wake_hits = self.wake_hits + 1 if score >= 0.45 else 0
-                if self.wake_hits >= 1 and self.total_samples - self.last_wake_sample >= 16000:
-                    self.last_wake_sample = self.total_samples
-                    self.wake_hits = 0
-                    # Two-step activation: discard the wake phrase's acoustic
-                    # history. The next utterance supplies the command.
-                    self.make_stream()
-                    emit("wake", session_id=self.session_id, model="hey_jarvis_v0.1", score=score)
-                    return
+            samples = self.np.frombuffer(pcm, dtype="<i2").astype(self.np.float32) / 32768.0
+            self.stream.add_audio(samples.tolist(), 16000)
+            age = self.total_samples - self.stream_start_sample
+            if not self.active and (age >= STREAM_LIMIT or age >= STREAM_AGE and self.total_samples - self.heard_sample >= STREAM_QUIET):
+                self.make_stream()
+            self.verify_thread_affinity()
+            return
         samples = self.np.frombuffer(pcm, dtype="<i2").astype(self.np.float32) / 32768.0
         self.stream.add_audio(samples.tolist(), 16000)
         age = self.total_samples - self.stream_start_sample
