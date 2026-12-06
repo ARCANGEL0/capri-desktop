@@ -4,8 +4,17 @@ This opt-in feature uses the retained, pinned Moonshine tiny-streaming English
 recognizer as a local name detector. It recognizes the word **Capri** in a final
 utterance; it does not invoke or relabel the dormant Hey Jarvis keyword model.
 The selected physical microphone, local ASR runtime and local voice remain in use.
-If no microphone is selected, enabling Listen for Capri offers a physical microphone
-chooser. No new weights are downloaded when the switch is enabled.
+She listens with the microphone picked in Mainframe > Settings > INPUT, or the
+system default when none is picked or the picked one is unplugged. A microphone keeps
+its identity across PipeWire restarts and reboots; a different device does not.
+No new weights are downloaded when the switch is enabled.
+
+The decoder biases towards `Capri` and `Hey Capri`. A voice it still mishears can
+be taught in INPUT > Teach her your voice: the owner says `Hey Capri` five times in
+the same network-isolated worker, and the word the decoder hears instead (for
+example `company`) is saved as an alias. An alias counts as her name only right
+after a greeting that opens the line, so `Hey company, open the browser` wakes her
+and `the company said` does not. Clear forgets the learned aliases.
 
 Before the name, decoded partials and unrelated final text stay inside the
 network-isolated microphone worker and are discarded. Hearing Capri accepts that
@@ -26,7 +35,9 @@ integration. This is half-duplex gating, not acoustic echo cancellation or speak
 authentication. Physical false-trigger, reverberation, audibility and full-duplex
 qualification must be reported separately from deterministic tests.
 
-Mute, sleep and Quiet pause name listening and resume when the bar clears. Stop,
+Mute, a nap she was asked to take and Quiet pause name listening and resume when
+the bar clears. Dozing off on her own does not: hearing her name wakes her, and she
+stays awake for her sleep delay after it. Stop,
 account/model/session and selected-device changes close the conversation and
 revoke pending results. The selected node/fingerprint is verified on startup,
 before every accepted final, and periodically during the session. Disconnection

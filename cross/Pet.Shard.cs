@@ -39,7 +39,7 @@ namespace CapriDesktop
         {
             List<string> keys = KeysIn(ShardHome);
             Cloud remote = Brain.Remote;
-            keys.AddRange(new[] { remote == null ? null : remote.Key, Brain.ServerKey, voice.Key, fishVoice.Key, openAiVoice.Key });
+            keys.AddRange(new[] { remote == null ? null : remote.Key, Brain.ServerKey, voice.Key, fishVoice.Key, openAiVoice.Key, openRouterVoice.Key });
             return keys.ToArray();
         }
 

@@ -397,7 +397,7 @@ namespace CapriDesktop
         private readonly NeonCaption build;
         private readonly Dictionary<NeonEntry, string> entries = new Dictionary<NeonEntry, string>();
         private readonly NeonRung[] voices = new NeonRung[4];
-        private readonly NeonPicker models, voicePicker, speechModels;
+        private readonly NeonPicker models, voicePicker, speechModels, cloudVoice, cloudModel, cloudVoicePicker;
         private readonly NeonPicker huskMode;
         private readonly NeonCaption huskLabel;
         private readonly NeonPicker thinkingLevel;
@@ -408,9 +408,13 @@ namespace CapriDesktop
         private NeonSlider chimeVolume;
         private NeonSwitch chimeSent, chimeHeard, chimeListening;
         private static readonly string[] ChimeVolumeNames = { "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
+        private static readonly string[] MicVolumeNames = { "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%" };
+        private int micPending = -1;
+        private NeonCaption micLine;
         private readonly NeonPicker answers;
         private readonly Control answersLabel;
-        private readonly NeonEntry voiceKey, voiceId, nickname, custom, localAddress, weatherCity, sttApiKey, sttModel, sttLanguage;
+        private readonly NeonEntry voiceKey, voiceId, nickname, custom, localAddress, weatherCity, sttApiKey, sttModel, sttLanguage, cloudKey, cloudVoiceName;
+        private readonly NeonButton cloudConnect;
         private bool paged, syncing, closed, finishing;
         private string layout;
         private int building;
@@ -420,7 +424,7 @@ namespace CapriDesktop
         private static readonly string[] ReplyNames = { "Short", "Medium", "Long", "No limit" };
         private static readonly int[] Recalls = { 8, 16, 32 };
         private static readonly int[][] FoldedLeft = { new[] { 232, 428 }, new[] { 478, 488 }, new[] { 804, 1100 }, new[] { 1200, 1281 }, new[] { 1392, 1444 }, new[] { 1444, 1472 } };
-        private static readonly int[][] FoldedRight = { new[] { 166, 194 }, new[] { 400, 782 }, new[] { 1006, 2028 } };
+        private static readonly int[][] FoldedRight = { new[] { 166, 194 }, new[] { 400, 782 }, new[] { 1006, 1431 }, new[] { 1625, 2028 } };
         // Her ears and Open ears folder, under Typing mode on Mac and Linux. Simple Settings folds them with the rest of VOICE.
         private static readonly int[] EarsBand = { 428, 648 };
         private static readonly int[] ChimeBand = { 648, 804 };
@@ -463,7 +467,7 @@ namespace CapriDesktop
         }
         private static int[][] With(int[][] bands, int[] band) { var all = new int[bands.Length + 1][]; bands.CopyTo(all, 0); all[bands.Length] = band; return all; }
         private static readonly int[][] MissingLeft = { new[] { 428, 808 }, new[] { 832, 860 }, new[] { 916, 944 }, new[] { 1014, 1100 }, new[] { 1200, 1281 }, new[] { 1310, 1474 }, new[] { 1502, 1888 } };
-        private static readonly int[][] MissingRight = { new[] { 326, 330 }, new[] { 400, 428 }, new[] { 581, 665 }, new[] { 1006, 1180 }, new[] { 1408, 2028 } };
+        private static readonly int[][] MissingRight = { new[] { 326, 330 }, new[] { 400, 428 }, new[] { 581, 665 }, new[] { 1006, 1180 }, new[] { 1625, 2028 } };
 
         internal Mainframe(Pet owner) : base("Mainframe")
         {
@@ -513,8 +517,18 @@ namespace CapriDesktop
                 voices[i].Click += (_, _) => pet.MainframeVoiceModePick(at);
             }
             Key("Set up", 276, 257, 80, 22, OpenServer);
-            Key("Setup guide", 276, 281, 80, 22, () => { if (Program.Smoke == null) Pet.Browse("https://elevenlabs.io/app/settings/api-keys"); });
-            Caption("ElevenLabs", 28, 310, 108, 28, MainframeTheme.Cyan);
+            Key("Setup guide", 276, 281, 80, 22, () => { if (Program.Smoke == null) Pet.Browse(pet.MainframeCloudKeyPage); });
+            cloudVoice = Picker("Cloud voice", 28, 310, 104, () => pet.MainframeCloudVoice, pet.MainframePickCloudVoice);
+            cloudVoice.Options(Pet.CloudVoiceNames);
+            cloudKey = Entry("Cloud voice API key", "Key", 136, 310, 136, 28, ConnectCloud, true);
+            cloudConnect = Key("Connect", 280, 310, 76, 28, ConnectCloud);
+            MainframeTips.Explain(cloudConnect, "Cloud voice API key");
+            cloudVoiceName = Entry("Cloud voice name", "Voice", 28, 346, 196, 28, () => pet.MainframeSetCloudVoice(cloudVoiceName.Box.Text));
+            cloudVoiceName.Box.LostFocus += (_, _) => Program.Guard(() => { if (cloudVoiceName.Box.Text != pet.MainframeCloudVoiceName) pet.MainframeSetCloudVoice(cloudVoiceName.Box.Text); });
+            cloudVoicePicker = new NeonPicker { Width = 196, Height = 28, Ellipsis = true };
+            cloudVoicePicker.Changed += i => { pet.MainframeSetCloudVoice(pet.MainframeOpenRouterVoiceIds[i]); Sync(); };
+            cloudVoiceName.Drop += () => { pet.MainframeLoadOpenRouterModels(); if (pet.MainframeCloudVoice == 3) cloudVoicePicker.OpenAt(cloudVoiceName); };
+            cloudModel = Picker("OpenRouter model", 232, 346, 124, () => Array.IndexOf(pet.MainframeOpenRouterModels, pet.MainframeOpenRouterModel), pet.MainframePickOpenRouterModel); cloudModel.Ellipsis = true;
             voiceKey = Entry("ElevenLabs API key", "ElevenLabs key", 136, 310, 136, 28, ConnectVoice, true);
             voiceConnect = Key("Connect", 280, 310, 76, 28, ConnectVoice);
             MainframeTips.Explain(voiceConnect, "ElevenLabs API key");
@@ -788,6 +802,35 @@ namespace CapriDesktop
             }
             Key("Edit check-in lines", 408, 1380, 328, 20, pet.OpenCare);
             Slider("Pop-ins", Pet.PopNames, 380, 1402, () => pet.PopPace, pet.SetPopPace);
+            if (OperatingSystem.IsLinux())
+            {
+                Section("INPUT", 380, 1444);
+                Named("Microphone", 380, 1468);
+                NeonPicker mic = null;
+                mic = Picker("Microphone", 564, 1471, 172, () => { mic.Options(MicNames()); return micPending >= 0 ? micPending : MicIndex(); }, i => micPending = i);
+                mic.Height = 22; mic.Ellipsis = true; mic.Options(MicNames());
+                Slider("Input volume", MicVolumeNames, 380, 1496, () => Math.Max(0, Math.Min(MicVolumeNames.Length - 1, (int)Math.Round(Math.Max(0, pet.MicVolume) / 10.0))), i => pet.SetMicVolume(i * 10));
+                var saveMic = Key("Save", 408, 1527, 160, 22, SaveMicrophone);
+                MainframeTips.Explain(saveMic, "Save microphone");
+                var testMic = Key("Test", 576, 1527, 160, 22, pet.MainframeTestMic);
+                MainframeTips.Explain(testMic, "Test microphone");
+                micLine = Caption("", 408, 1553, 328, 18, MainframeTheme.Faint, 34.0 / 3); micLine.Ellipsis = true;
+                readers.Add(() => { testMic.Text = pet.HearingTesting ? "Stop" : "Test"; micLine.Text = MicLineText(); micLine.InvalidateVisual(); });
+                var teach = Key("Teach her your voice", 408, 1575, 240, 22, pet.TeachName);
+                MainframeTips.Explain(teach, "Teach her your voice");
+                var forget = Key("Clear", 656, 1575, 80, 22, pet.ClearNameAliases);
+                MainframeTips.Explain(forget, "Forget her name sounds");
+                var teachNote = Caption("", 408, 1601, 328, 18, MainframeTheme.Faint, 34.0 / 3); teachNote.Ellipsis = true;
+                readers.Add(() =>
+                {
+                    teach.Text = pet.Teaching ? "Listening…" : "Teach her your voice";
+                    teach.IsEnabled = !pet.Teaching;
+                    forget.IsEnabled = !pet.Teaching && pet.NameAliases.Length > 0;
+                    teachNote.Text = TeachText();
+                    teachNote.InvalidateVisual();
+                });
+                Opened += (_, _) => pet.RefreshMicrophones();
+            }
             BuildMods();
             if (OperatingSystem.IsLinux()) foreach (Item item in items) if (item.Y < 50) PinHeader(item.Control);
             status.Tick += (_, _) => Program.Guard(Sync);
@@ -817,8 +860,52 @@ namespace CapriDesktop
             MainframeTips.Explain(label, text);
             return label;
         }
+        private string[] MicNames()
+        {
+            MicChoice[] mics = pet.Microphones;
+            var names = new string[mics.Length + 1];
+            names[0] = "System default";
+            for (int i = 0; i < mics.Length; i++) names[i + 1] = mics[i].Description;
+            return names;
+        }
+        private int MicIndex()
+        {
+            MicChoice[] mics = pet.Microphones;
+            for (int i = 0; i < mics.Length; i++) if (mics[i].Node == pet.Saved.InputMicrophone) return i + 1;
+            return 0;
+        }
+        private string TeachText()
+        {
+            if (pet.Teaching || pet.TeachLine != null) return pet.TeachLine;
+            string[] names = pet.NameAliases;
+            return names.Length == 0 ? "If she misses \"Hey Capri\", teach her how you say it." : "Also answers to: Hey " + string.Join(", Hey ", names);
+        }
+        private void SaveMicrophone()
+        {
+            MicChoice[] mics = pet.Microphones;
+            int at = micPending >= 0 ? micPending : MicIndex();
+            pet.SaveInputMicrophone(at <= 0 || at > mics.Length ? null : mics[at - 1].Node);
+            micPending = -1;
+        }
+        private string MicLineText()
+        {
+            if (pet.HearingTesting)
+            {
+                int cells = (int)Math.Round(Math.Min(1.0, pet.HearingLive / 0.25) * 20);
+                return "LEVEL " + new string('▮', cells) + new string('▯', 20 - cells);
+            }
+            if (pet.MicProblem != null) return pet.MicProblem;
+            string line = pet.HearingNow.Text;
+            if (line == HearingStatus.TestSilent || line == HearingStatus.Quiet) return line;
+            MicChoice used = null;
+            foreach (MicChoice choice in pet.Microphones) if (choice.Node == pet.Saved.InputMicrophone) used = choice;
+            if (used == null) foreach (MicChoice choice in pet.Microphones) if (choice.Default) used = choice;
+            if (used == null) return pet.Microphones.Length == 0 ? "Looking for your microphones…" : "Using your system default microphone.";
+            return "Using " + used.Description + (pet.Saved.InputMicrophone == null ? " (system default)." : ".");
+        }
         private void Heartbeat()
         {
+            if (micLine != null && pet.HearingTesting) { micLine.Text = MicLineText(); micLine.InvalidateVisual(); }
             double swell = 1, beat = 0;
             if (WindowState != WindowState.Minimized && support.IsVisible) Pulse(beatClock.Elapsed.TotalMilliseconds, out swell, out beat);
             if (swell == support.Swell && beat == support.Beat) return;
@@ -904,6 +991,8 @@ namespace CapriDesktop
                 models.Options(choices.ToArray());
                 voicePicker.Options(pet.MainframeVoices);
                 speechModels.Options(pet.MainframeSpeechModels);
+                cloudModel.Options(pet.MainframeOpenRouterModels);
+                cloudVoicePicker.Options(pet.MainframeOpenRouterVoices);
                 foreach (Action read in readers) read();
                 RemoteView remote = pet.ReadRemote();
                 remoteKey.Accent = remote.On ? MainframeTheme.Cyan : MainframeTheme.Rose;
@@ -917,14 +1006,18 @@ namespace CapriDesktop
                 brainNote.Text = pet.MainframeBrainNote;
                 voiceKey.Cue = pet.MainframeVoiceKey == null ? "ElevenLabs key" : "Key saved, ends " + Voice.Tail(pet.MainframeVoiceKey);
                 voiceConnect.Text = pet.MainframeVoiceKey == null || !string.IsNullOrWhiteSpace(voiceKey.Box.Text) ? "Connect" : "Forget";
-                voiceNote.Text = pet.MainframeVoiceProblem ?? (pet.MainframeVoiceMode == 0 ? "Silent · text only" : pet.MainframeVoiceMode == 1 ? (pet.MainframeRetainedVoiceReady ? "Retained local voice · existing profile" : "Retained local voice isn't configured · text only") : pet.MainframeVoiceMode == 2 ? "Local voice server" : pet.MainframeVoiceName ?? "Connect your ElevenLabs key.");
+                cloudKey.Cue = pet.MainframeCloudKey == null ? Pet.CloudVoiceNames[pet.MainframeCloudVoice] + " key" : "Key saved, ends " + Voice.Tail(pet.MainframeCloudKey);
+                cloudConnect.Text = pet.MainframeCloudKey == null || !string.IsNullOrWhiteSpace(cloudKey.Box.Text) ? "Connect" : "Forget";
+                cloudVoiceName.Cue = pet.MainframeCloudVoiceCue;
+                cloudVoiceName.Chevron = pet.MainframeCloudVoice == 3;
+                voiceNote.Text = pet.MainframeVoiceProblem ?? (pet.MainframeVoiceMode == 0 ? "Silent · text only" : pet.MainframeVoiceMode == 1 ? (pet.MainframeRetainedVoiceReady ? "Retained local voice · existing profile" : "Retained local voice isn't configured · text only") : pet.MainframeVoiceMode == 2 ? "Local voice server" : pet.MainframeCloudNote);
                 if (nameListeningNote != null) nameListeningNote.Text = pet.NameListeningStatus;
                 customVoice.Text = string.IsNullOrEmpty(pet.MainframeLocalModel) ? "Voice server" : pet.MainframeLocalModel;
                 showHide.Text = pet.Away ? "Show Capri" : "Hide Capri";
                 updateNote.Text = pet.MainframeUpdate;
-                Read(nickname, Brain.Nickname); Read(weatherCity, pet.WeatherCity); Read(custom, pet.Brain.Model); Read(localAddress, pet.Brain.Server); Read(voiceId, pet.Saved.VoiceId); Read(sttApiKey, pet.Saved.SttApiKey); Read(sttModel, pet.Saved.SttModel); Read(sttLanguage, pet.Saved.SttLanguage);
+                Read(nickname, Brain.Nickname); Read(weatherCity, pet.WeatherCity); Read(custom, pet.Brain.Model); Read(localAddress, pet.Brain.Server); Read(voiceId, pet.Saved.VoiceId); Read(sttApiKey, pet.Saved.SttApiKey); Read(sttModel, pet.Saved.SttModel); Read(sttLanguage, pet.Saved.SttLanguage); Read(cloudVoiceName, pet.MainframeCloudVoiceName);
                 more.Text = paged || modded ? "Back" : "Settings"; advanced.Text = pet.Saved.AdvancedSettings ? "Simple Settings" : "Advanced Settings";
-                string next = paged + "|" + modded + "|" + pet.Saved.AdvancedSettings + "|" + Pet.FrameSize(pet.Saved.MainframeSize) + "|" + pet.MainframeBrainProviderId + "|" + pet.MainframeVoiceMode + "|" + (pet.MainframeVoiceKey != null) + "|" + Expanded + "|" + pet.MainframeInputSetup + "|" + pet.NvidiaBrain + "|" + pet.MainframeNoAi;
+                string next = paged + "|" + modded + "|" + pet.Saved.AdvancedSettings + "|" + Pet.FrameSize(pet.Saved.MainframeSize) + "|" + pet.MainframeBrainProviderId + "|" + pet.MainframeVoiceMode + "|" + (pet.MainframeVoiceKey != null) + "|" + pet.MainframeCloudVoice + "|" + (pet.MainframeCloudKey != null) + "|" + Expanded + "|" + pet.MainframeInputSetup + "|" + pet.NvidiaBrain + "|" + pet.MainframeNoAi;
                 if (layout != next) { layout = next; ArrangePage(); }
                 HearingStatus hearing = pet.HearingNow;
                 bool main = !paged && !modded;
@@ -1008,7 +1101,8 @@ namespace CapriDesktop
             bool inputSetup = pet.MainframeInputSetup;
             int voice = pet.MainframeVoiceMode;
             double shift = Expanded ? 102 : 0;
-            double fold = voice == 0 ? 72 : voice == 3 && pet.MainframeVoiceKey != null ? 0 : 36;
+            double fold = voice == 0 ? 72 : voice == 3 && pet.MainframeCloudKey != null ? 0 : 36;
+            int cloud = pet.MainframeCloudVoice;
             double bottom = 0;
             foreach (Item item in items)
             {
@@ -1053,10 +1147,15 @@ namespace CapriDesktop
                             (item.Y >= 539 || control is NeonHead band && band.Text == "CAPRI")) y += 124;
                     }
                     if (item.Y == 310) show &= voice == 3;
+                    if (control == voiceKey || control == voiceConnect) show &= cloud == 0;
+                    if (control == cloudKey || control == cloudConnect) show &= cloud != 0;
                     if (item.Y == 346)
                     {
                         if (control == customVoice) { show &= voice == 2; y -= 36; }
-                        else show &= voice == 3 && pet.MainframeVoiceKey != null;
+                        else show &= voice == 3 && pet.MainframeCloudKey != null;
+                        if (control == voiceId || control == speechModels) show &= cloud == 0;
+                        if (control == cloudVoiceName) show &= cloud != 0;
+                        if (control == cloudModel) show &= cloud == 3;
                     }
                 }
                 if (item.When != null) show &= item.When();
@@ -1066,12 +1165,18 @@ namespace CapriDesktop
             }
             Fit(paged ? 760 : 380, bottom + 28, Pet.FrameSize(pet.Saved.MainframeSize) == 0 ? 1 : pet.Saved.MainframeSize / 100.0);
         }
-        private void CloseMenus() { voicePicker?.CloseMenu(); foreach (Item item in items) if (item.Control is NeonPicker picker) picker.CloseMenu(); CloseSearch(); }
+        private void CloseMenus() { voicePicker?.CloseMenu(); cloudVoicePicker?.CloseMenu(); foreach (Item item in items) if (item.Control is NeonPicker picker) picker.CloseMenu(); CloseSearch(); }
         private void ConnectVoice()
         {
             string key = (voiceKey.Box.Text ?? "").Trim(); voiceKey.Box.Text = "";
             if (key.Length == 0) { if (pet.MainframeVoiceKey != null) pet.MainframeForgetVoice(); }
             else pet.SaveVoiceKey(key);
+        }
+        private void ConnectCloud()
+        {
+            string key = (cloudKey.Box.Text ?? "").Trim(); cloudKey.Box.Text = "";
+            if (key.Length == 0) { if (pet.MainframeCloudKey != null) pet.MainframeForgetCloudKey(); }
+            else pet.MainframeSaveCloudKey(key);
         }
         private void UseServer() { if (string.IsNullOrWhiteSpace(localAddress.Box.Text)) pet.LeaveServer(); else pet.UseServer(localAddress.Box.Text); }
         internal void Change(string name, int value) { changes[name](value); Sync(); }

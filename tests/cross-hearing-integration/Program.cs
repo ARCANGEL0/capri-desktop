@@ -77,7 +77,7 @@ static class E7Probe
         Apply("Failed", " \t \n"); Text("blank malformed failure doesn't overwrite", "Her ears failed: My offline ears couldn't read that", Fixes);
         string help = (string)Call(TypeOf("SelfKnow"),"Matching","Why is my microphone not working?",null);
         Console.WriteLine("help="+help);
-        Check("honest help", help != null && help.Contains("default microphone") && help.Contains("up to 10 seconds") && help.Contains("she can't switch it here") && !new[] {"Bluetooth", "mute", "20 seconds", "CABLE"}.Any(part => help.Contains(part,StringComparison.OrdinalIgnoreCase)));
+        Check("honest help", help != null && help.Contains("default microphone") && help.Contains("up to 10 seconds") && help.Contains("Settings > INPUT") && !new[] {"Bluetooth", "mute", "20 seconds", "CABLE"}.Any(part => help.Contains(part,StringComparison.OrdinalIgnoreCase)));
     }
     static void Raw()
     {

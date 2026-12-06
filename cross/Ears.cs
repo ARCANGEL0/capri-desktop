@@ -20,7 +20,6 @@ namespace CapriDesktop
     {
         private const int Rate = 16000;
         private const int Frame = Rate / 50;
-        private const uint SpeechWindow = (1u << 15) - 1;
         private const uint CloseOnExec = 1;
         private const string Recorder = "parec";
         private const string Recognizer = "sherpa-onnx-offline";
@@ -33,15 +32,40 @@ namespace CapriDesktop
 
         internal Ears(string data, Func<string> chosen, Func<string> spoken = null, Func<string> sttProvider = null, Func<string> sttApiKey = null, Func<string> sttModel = null, Func<string> sttLanguage = null) { folder = Path.Combine(data, "ears"); this.chosen = chosen; this.spoken = spoken; this.sttProvider = sttProvider; this.sttApiKey = sttApiKey; this.sttModel = sttModel; this.sttLanguage = sttLanguage; }
 
+        internal static string Device;
+        internal static double Patience = 4;
+        internal static string[] RecorderArguments()
+        {
+            var args = new List<string> { "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=50", "--client-name=Capri" };
+            string device = Device;
+            if (!string.IsNullOrWhiteSpace(device)) args.Add("--device=" + device);
+            return args.ToArray();
+        }
+
         internal async Task<string> Listen(Action decoding, CancellationToken stop)
         {
             stop.ThrowIfCancellationRequested();
             string provider = sttProvider == null ? null : ProviderId(sttProvider());
-            if (string.IsNullOrEmpty(provider) || provider == "parakeet")
-            {
-                return await LocalListen(decoding, stop);
-            }
-            return await CloudListen(decoding, stop, provider);
+            string text = string.IsNullOrEmpty(provider) || provider == "parakeet"
+                ? await LocalListen(decoding, stop) : await CloudListen(decoding, stop, provider);
+            return Hallucinated(text, voicedSeconds) ? "" : text;
+        }
+
+        private static double voicedSeconds;
+
+        private static readonly HashSet<string> SilencePhrases = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "thank you", "thank you so much", "thank you very much", "thanks", "thanks for watching", "thank you for watching",
+            "you", "bye", "bye bye", "so", "hmm", "uh", "um", "oh", "please subscribe", "like and subscribe",
+            "subtitles by the amaraorg community", "thanks for listening", "thank you for listening",
+        };
+
+        internal static bool Hallucinated(string text, double voiced)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string bare = Regex.Replace(text.ToLowerInvariant(), @"[^\p{L}\p{N} ]+", "").Trim();
+            bare = Regex.Replace(bare, @"\s+", " ");
+            return bare.Length == 0 || voiced < 1.2 && SilencePhrases.Contains(bare);
         }
 
         private static string ProviderId(string value)
@@ -363,10 +387,10 @@ namespace CapriDesktop
             bool started = false;
             try
             {
-                using Process run = mac ? Start(mic) : Start(mic, "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=50", "--client-name=Capri");
+                using Process run = mac ? Start(mic) : Start(mic, RecorderArguments());
                 using var kill = limit.Token.Register(() => Stop(run));
                 Task errors = run.StandardError.BaseStream.CopyToAsync(Stream.Null, limit.Token);
-                try { return await Words(run.StandardOutput.BaseStream, limit.Token, () => { started = true; limit.CancelAfter(TimeSpan.FromSeconds(15)); }).ConfigureAwait(false); }
+                try { return await Words(run.StandardOutput.BaseStream, limit.Token, () => { started = true; limit.CancelAfter(TimeSpan.FromSeconds(Patience + 15)); }).ConfigureAwait(false); }
                 finally
                 {
                     Stop(run);
@@ -470,11 +494,15 @@ namespace CapriDesktop
 
         internal static async Task<short[]> Words(Stream mic, CancellationToken stop, Action started = null)
         {
-            short[] samples = new short[15 * Rate];
+            double patience = Patience;
+            short[] samples = new short[(int)((patience + 8) * Rate)];
             byte[] frame = new byte[Frame * 2];
-            int used = 0, quiet = 0;
-            uint recentSound = 0;
+            int used = 0, quiet = 0, first = -1, run = 0, voicedFrames = 0;
+            double w = 2 * Math.PI * 280 / Rate, a = Math.Sin(w) / Math.Sqrt(2), c = Math.Cos(w), a0 = 1 + a;
+            double b0 = (1 + c) / 2 / a0, b1 = -(1 + c) / a0, a1 = -2 * c / a0, a2 = (1 - a) / a0;
+            double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
             bool heard = false;
+            double floor = -1;
             while (used < samples.Length)
             {
                 await mic.ReadExactlyAsync(frame, stop).ConfigureAwait(false);
@@ -482,21 +510,30 @@ namespace CapriDesktop
                 long energy = 0;
                 for (int i = 0; i < Frame; i++)
                 {
-                    short sample = BinaryPrimitives.ReadInt16LittleEndian(frame.AsSpan(i * 2, 2));
+                    double input = BinaryPrimitives.ReadInt16LittleEndian(frame.AsSpan(i * 2, 2));
+                    double output = b0 * input + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+                    x2 = x1; x1 = input; y2 = y1; y1 = output;
+                    short sample = (short)Math.Clamp(Math.Round(output), short.MinValue, short.MaxValue);
                     samples[used++] = sample;
                     energy += sample * sample;
                 }
-                bool sound = energy >= (long)Frame * 150 * 150;
-                quiet = sound ? 0 : quiet + 1;
-                if (!heard)
-                {
-                    recentSound = ((recentSound << 1) | (sound ? 1u : 0u)) & SpeechWindow;
-                    heard = BitOperations.PopCount(recentSound) >= 5;
-                }
-                if (!heard && used >= 6 * Rate) break;
-                if (heard && quiet >= 100) break;
+                double level = Math.Sqrt((double)energy / Frame);
+                if (floor < 0) floor = level;
+                bool sound = level >= Math.Max(150, floor * 2.2);
+                floor = level < floor ? floor * 0.7 + level * 0.3 : floor * 0.998 + level * 0.002;
+                run = sound ? run + 1 : 0;
+                bool voiced = run >= 3;
+                if (voiced) voicedFrames += run == 3 ? 3 : 1;
+                quiet = voiced ? 0 : quiet + 1;
+                if (voiced && first < 0) first = used - Frame * run;
+                if (!heard) heard = run >= 6;
+                if (!heard && used >= patience * Rate) break;
+                if (heard && quiet >= 40) break;
             }
-            return heard ? samples.AsSpan(0, used).ToArray() : Array.Empty<short>();
+            int from = Math.Max(0, first - Rate / 2);
+            voicedSeconds = voicedFrames * (double)Frame / Rate;
+            if (voicedSeconds < 0.3) heard = false;
+            return heard ? samples.AsSpan(from, used - from).ToArray() : Array.Empty<short>();
         }
 
         private static string Find(string name, string ears = null)

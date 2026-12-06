@@ -126,25 +126,26 @@ internal static class Program
 
     private static void ProviderChecks()
     {
-        NamedSpeaker eleven = new NamedSpeaker("ElevenLabs"), fish = new NamedSpeaker("Fish Audio"), openAi = new NamedSpeaker("OpenAI");
+        NamedSpeaker eleven = new NamedSpeaker("ElevenLabs"), fish = new NamedSpeaker("Fish Audio"), openAi = new NamedSpeaker("OpenAI"), openRouter = new NamedSpeaker("OpenRouter");
         NamedSpeaker local = new NamedSpeaker("Local server"), owned = new NamedSpeaker("Retained local voice"), none = new NamedSpeaker("none");
-        string[] shipped = { Speakers.ElevenLabs, Speakers.Fish, Speakers.OpenAi, Speakers.Local, Speakers.Owned, Speakers.Off };
+        string[] shipped = { Speakers.ElevenLabs, Speakers.Fish, Speakers.OpenAi, Speakers.OpenRouter, Speakers.Local, Speakers.Owned, Speakers.Off };
         foreach (string id in shipped) Check("a saved " + id + " provider stays itself", Speakers.Known(id) == id, Speakers.Known(id) ?? "null");
         Check("an unknown provider still falls back to ElevenLabs", Speakers.Known("bogus") == Speakers.ElevenLabs, Speakers.Known("bogus") ?? "null");
         Check("no saved provider still falls back to ElevenLabs", Speakers.Known(null) == Speakers.ElevenLabs, Speakers.Known(null) ?? "null");
         Check("the picker lists every shipped provider once", Speakers.Pickable.Length == shipped.Length && new List<string>(Speakers.Pickable).TrueForAll(delegate(string id) { return Array.IndexOf(shipped, id) >= 0; }) && new List<string>(shipped).TrueForAll(delegate(string id) { return Array.IndexOf(Speakers.Pickable, id) >= 0; }), string.Join(",", Speakers.Pickable));
-        Check("ElevenLabs resolves to its own speaker", Speakers.Pick(Speakers.ElevenLabs, eleven, fish, openAi, local, owned, none) == eleven, Speakers.Pick(Speakers.ElevenLabs, eleven, fish, openAi, local, owned, none).Name);
-        Check("Fish Audio resolves to the Fish Audio speaker", Speakers.Pick(Speakers.Fish, eleven, fish, openAi, local, owned, none) == fish, Speakers.Pick(Speakers.Fish, eleven, fish, openAi, local, owned, none).Name);
-        Check("OpenAI resolves to the OpenAI speaker", Speakers.Pick(Speakers.OpenAi, eleven, fish, openAi, local, owned, none) == openAi, Speakers.Pick(Speakers.OpenAi, eleven, fish, openAi, local, owned, none).Name);
-        Check("the local server resolves to its own speaker", Speakers.Pick(Speakers.Local, eleven, fish, openAi, local, owned, none) == local, Speakers.Pick(Speakers.Local, eleven, fish, openAi, local, owned, none).Name);
-        Check("the retained local voice resolves to its own speaker", Speakers.Pick(Speakers.Owned, eleven, fish, openAi, local, owned, none) == owned, Speakers.Pick(Speakers.Owned, eleven, fish, openAi, local, owned, none).Name);
-        Check("off resolves to no voice", Speakers.Pick(Speakers.Off, eleven, fish, openAi, local, owned, none) == none, Speakers.Pick(Speakers.Off, eleven, fish, openAi, local, owned, none).Name);
-        Check("an unknown saved provider still gets ElevenLabs", Speakers.Pick("bogus", eleven, fish, openAi, local, owned, none) == eleven, Speakers.Pick("bogus", eleven, fish, openAi, local, owned, none).Name);
+        Check("ElevenLabs resolves to its own speaker", Speakers.Pick(Speakers.ElevenLabs, eleven, fish, openAi, openRouter, local, owned, none) == eleven, Speakers.Pick(Speakers.ElevenLabs, eleven, fish, openAi, openRouter, local, owned, none).Name);
+        Check("Fish Audio resolves to the Fish Audio speaker", Speakers.Pick(Speakers.Fish, eleven, fish, openAi, openRouter, local, owned, none) == fish, Speakers.Pick(Speakers.Fish, eleven, fish, openAi, openRouter, local, owned, none).Name);
+        Check("OpenAI resolves to the OpenAI speaker", Speakers.Pick(Speakers.OpenAi, eleven, fish, openAi, openRouter, local, owned, none) == openAi, Speakers.Pick(Speakers.OpenAi, eleven, fish, openAi, openRouter, local, owned, none).Name);
+        Check("OpenRouter resolves to the OpenRouter speaker", Speakers.Pick(Speakers.OpenRouter, eleven, fish, openAi, openRouter, local, owned, none) == openRouter, Speakers.Pick(Speakers.OpenRouter, eleven, fish, openAi, openRouter, local, owned, none).Name);
+        Check("the local server resolves to its own speaker", Speakers.Pick(Speakers.Local, eleven, fish, openAi, openRouter, local, owned, none) == local, Speakers.Pick(Speakers.Local, eleven, fish, openAi, openRouter, local, owned, none).Name);
+        Check("the retained local voice resolves to its own speaker", Speakers.Pick(Speakers.Owned, eleven, fish, openAi, openRouter, local, owned, none) == owned, Speakers.Pick(Speakers.Owned, eleven, fish, openAi, openRouter, local, owned, none).Name);
+        Check("off resolves to no voice", Speakers.Pick(Speakers.Off, eleven, fish, openAi, openRouter, local, owned, none) == none, Speakers.Pick(Speakers.Off, eleven, fish, openAi, openRouter, local, owned, none).Name);
+        Check("an unknown saved provider still gets ElevenLabs", Speakers.Pick("bogus", eleven, fish, openAi, openRouter, local, owned, none) == eleven, Speakers.Pick("bogus", eleven, fish, openAi, openRouter, local, owned, none).Name);
         Check("the provider menu names every provider", Speakers.PickName(Speakers.ElevenLabs, "Local server", "Retained local voice") == "ElevenLabs" && Speakers.PickName(Speakers.Fish, "Local server", "Retained local voice") == "Fish Audio (cloud)"
-            && Speakers.PickName(Speakers.OpenAi, "Local server", "Retained local voice") == "OpenAI (cloud)" && Speakers.PickName(Speakers.Local, "Local server", "Retained local voice") == "Local server (OpenAI speech API)"
+            && Speakers.PickName(Speakers.OpenAi, "Local server", "Retained local voice") == "OpenAI (cloud)" && Speakers.PickName(Speakers.OpenRouter, "Local server", "Retained local voice") == "OpenRouter (cloud, free models)" && Speakers.PickName(Speakers.Local, "Local server", "Retained local voice") == "Local server (OpenAI speech API)"
             && Speakers.PickName(Speakers.Owned, "Local server", "Retained local voice") == "Retained local voice" && Speakers.PickName(Speakers.Off, "Local server", "Retained local voice") == "Off", Speakers.PickName(Speakers.Fish, "Local server", "Retained local voice"));
         Check("the provider heading names every provider", Speakers.ShortName(Speakers.ElevenLabs, "Local server", "Retained local voice") == "ElevenLabs" && Speakers.ShortName(Speakers.Fish, "Local server", "Retained local voice") == "Fish Audio"
-            && Speakers.ShortName(Speakers.OpenAi, "Local server", "Retained local voice") == "OpenAI" && Speakers.ShortName(Speakers.Local, "Local server", "Retained local voice") == "Local server"
+            && Speakers.ShortName(Speakers.OpenAi, "Local server", "Retained local voice") == "OpenAI" && Speakers.ShortName(Speakers.OpenRouter, "Local server", "Retained local voice") == "OpenRouter" && Speakers.ShortName(Speakers.Local, "Local server", "Retained local voice") == "Local server"
             && Speakers.ShortName(Speakers.Owned, "Local server", "Retained local voice") == "Retained local voice" && Speakers.ShortName(Speakers.Off, "Local server", "Retained local voice") == "Off", Speakers.ShortName(Speakers.OpenAi, "Local server", "Retained local voice"));
     }
 
@@ -237,6 +238,42 @@ internal static class Program
         Check("OpenAI asks for its key first", !unkeyed.Ready && Problem(delegate { return unkeyed.Speak("Hey."); }) == "Paste your OpenAI key first.", Problem(delegate { return unkeyed.Speak("Hey."); }) ?? "none");
     }
 
+    private static void OpenRouterChecks()
+    {
+        byte[] pcm = new byte[44100 * 2];
+        using (FakeCloud fake = new FakeCloud(pcm, "audio/pcm;rate=44100;channels=1", 200))
+        {
+            OpenRouterSpeaker openRouter = new OpenRouterSpeaker { Key = "sk-or-key-1234", Url = fake.Address, Sample = delegate { return Encoding.ASCII.GetBytes("RIFF"); }, SampleWords = delegate { return "Good morning, choom."; } };
+            byte[] said = openRouter.Speak("[laughing] Hey choom.");
+            Check("OpenRouter's free model copies her own voice from her greeting clip", fake.Head.StartsWith("POST /v1/audio/speech HTTP/1.1", StringComparison.Ordinal) && Header(fake.Head, "Authorization") == "Bearer sk-or-key-1234"
+                && fake.Body == "{\"model\":\"fish-audio/s3-pro:free\",\"input\":\"Hey chewm.\",\"input_references\":[{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"data:audio/wav;base64,UklGRg==\"}},{\"type\":\"text\",\"text\":\"Good morning, choom.\"}],\"response_format\":\"pcm\"}",
+                fake.Head.Split('\n')[0].Trim() + " body=" + fake.Body);
+            Check("OpenRouter's raw PCM comes back as a WAV at its own rate", Voice.Seconds(said) > 0.99 && Voice.Seconds(said) < 1.01, Voice.Seconds(said).ToString("0.00"));
+        }
+        using (FakeCloud fake = new FakeCloud(new byte[24000 * 2 * 2], "audio/pcm;rate=24000;channels=2", 200))
+        {
+            OpenRouterSpeaker openRouter = new OpenRouterSpeaker { Key = "sk-or-key-1234", Url = fake.Address, Model = "canopylabs/orpheus-3b-0.1-ft", VoiceName = "tara", Sample = delegate { return Encoding.ASCII.GetBytes("RIFF"); } };
+            byte[] said = openRouter.Speak("Hey.");
+            Check("OpenRouter's picked model and voice are asked for instead of her clip", fake.Body == "{\"model\":\"canopylabs/orpheus-3b-0.1-ft\",\"input\":\"Hey.\",\"voice\":\"tara\",\"response_format\":\"pcm\"}", fake.Body);
+            Check("OpenRouter's stereo PCM is folded to mono", Voice.Seconds(said) > 0.99 && Voice.Seconds(said) < 1.01, Voice.Seconds(said).ToString("0.00"));
+        }
+        using (FakeCloud fake = new FakeCloud(Encoding.UTF8.GetBytes("{\"error\":{\"message\":\"Rate limit exceeded: free-models-per-min\",\"code\":429}}"), "application/json", 429))
+        {
+            OpenRouterSpeaker openRouter = new OpenRouterSpeaker { Key = "sk-or-key-1234", Url = fake.Address };
+            string problem = Problem(delegate { return openRouter.Speak("Hey."); });
+            Check("OpenRouter's free rate limit says to wait", problem == "OpenRouter is busy (HTTP 429). Try again in a moment.", problem ?? "none");
+        }
+        using (FakeCloud fake = new FakeCloud(Encoding.UTF8.GetBytes("{\"data\":[{\"id\":\"zeta/speech\",\"supported_voices\":[\"ana\",\"bo\"]},{\"id\":\"fish-audio/s3-pro:free\",\"supported_voices\":[]},{\"name\":\"no id\"}]}"), "application/json", 200))
+        {
+            List<OpenRouterSpeaker.Choice> models = OpenRouterSpeaker.Models(fake.Address, 5000);
+            Check("OpenRouter's speech models are listed with the free one first", fake.Head.StartsWith("GET /v1/models?output_modalities=speech HTTP/1.1", StringComparison.Ordinal) && Header(fake.Head, "Authorization") == null
+                && models.Count == 2 && models[0].Id == "fish-audio/s3-pro:free" && models[1].Id == "zeta/speech" && models[1].Voices.Length == 2 && models[1].Voices[1] == "bo",
+                fake.Head.Split('\n')[0].Trim() + " " + models.Count);
+        }
+        OpenRouterSpeaker unkeyed = new OpenRouterSpeaker { Url = "http://127.0.0.1:1" };
+        Check("OpenRouter asks for its key first", !unkeyed.Ready && Problem(delegate { return unkeyed.Speak("Hey."); }) == "Paste your OpenRouter key first.", Problem(delegate { return unkeyed.Speak("Hey."); }) ?? "none");
+    }
+
     private static void KeyChecks()
     {
         string folder = Path.Combine(Path.GetTempPath(), "capri-cross-voice-" + Guid.NewGuid().ToString("N"));
@@ -257,6 +294,14 @@ internal static class Program
             Check("OpenAI's key is stored in its own file by the shared secret helper", openSaved && openAi.Key == "sk-key-5678" && File.Exists(openPath) && File.ReadAllText(openPath) == "sk-key-5678" && OpenAiSpeaker.ReadKey(folder) == "sk-key-5678", openSaved + " key=" + openAi.Key + " file=" + (File.Exists(openPath) ? File.ReadAllText(openPath) : "missing"));
             Check("OpenAI's key can be removed", openAi.ForgetKey(folder) && openAi.Key == null && !File.Exists(openPath) && OpenAiSpeaker.ReadKey(folder) == null, openAi.Key ?? "null");
             Check("an empty OpenAI key is not stored", !openAi.SaveKey(folder, "") && !File.Exists(openPath), File.Exists(openPath).ToString());
+
+            OpenRouterSpeaker openRouter = new OpenRouterSpeaker();
+            bool routerSaved = openRouter.SaveKey(folder, " sk-or-key-9012 ");
+            string routerPath = Path.Combine(folder, "voice-openrouter-key");
+            Check("OpenRouter's key is stored in its own file by the shared secret helper", routerSaved && openRouter.Key == "sk-or-key-9012" && File.Exists(routerPath) && File.ReadAllText(routerPath) == "sk-or-key-9012" && OpenRouterSpeaker.ReadKey(folder) == "sk-or-key-9012", openRouter.Key ?? "null");
+            if (!OperatingSystem.IsWindows())
+                Check("OpenRouter's key file is readable only by them", File.GetUnixFileMode(routerPath) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), File.GetUnixFileMode(routerPath).ToString());
+            Check("OpenRouter's key can be removed", openRouter.ForgetKey(folder) && openRouter.Key == null && !File.Exists(routerPath) && OpenRouterSpeaker.ReadKey(folder) == null, openRouter.Key ?? "null");
         }
         finally
         {
@@ -271,6 +316,7 @@ internal static class Program
         AddressChecks();
         FishChecks();
         OpenAiChecks();
+        OpenRouterChecks();
         KeyChecks();
         failures += VoiceErrorChecks.Run();
         Console.WriteLine(failures == 0 ? "TOTAL PASS" : "TOTAL FAIL " + failures);

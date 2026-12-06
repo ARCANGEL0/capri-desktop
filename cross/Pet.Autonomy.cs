@@ -28,7 +28,7 @@ namespace CapriDesktop
 
         internal void TickAutonomy(double now)
         {
-            if (Program.Smoke != null || away || quitting) return;
+            if (Program.Smoke != null || away || quitting || InHoloCall) return;
             TickHarness(now);
             AmbientFx effects = EnsureAmbient();
             if (effects != null)

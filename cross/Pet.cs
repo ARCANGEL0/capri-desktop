@@ -98,6 +98,8 @@ namespace CapriDesktop
         // Her Fish Audio and OpenAI cloud voices, when she speaks through one of them.
         [DataMember] internal string FishVoiceId;
         [DataMember] internal string OpenAiVoiceId;
+        [DataMember] internal string OpenRouterVoiceModel;
+        [DataMember] internal string OpenRouterVoiceId;
         // A server of their own that thinks for her instead of Ollama (llama-server, LM Studio, vLLM, TGI), and its model.
         [DataMember] internal string BrainServer;
         [DataMember] internal string ServerModel;
@@ -701,6 +703,7 @@ namespace CapriDesktop
         private readonly LocalSpeaker localVoice = new LocalSpeaker();
         private readonly FishSpeaker fishVoice = new FishSpeaker();
         private readonly OpenAiSpeaker openAiVoice = new OpenAiSpeaker();
+        private readonly OpenRouterSpeaker openRouterVoice = new OpenRouterSpeaker();
         private readonly QuietSpeaker noVoice = new QuietSpeaker();
         private ISpeaker elevenLabs;
         private VoiceListing voices;
@@ -1109,7 +1112,7 @@ namespace CapriDesktop
             KeepAdoptedProvider();
             voice.Key = ReadVoiceKey();
             // Her keys, for Brain.Scrubbed to keep out of errors.txt. It can run on any thread.
-            Brain.Secrets = delegate { Cloud remote = Brain.Remote; return new[] { remote == null ? null : remote.Key, Brain.ServerKey, voice.Key, fishVoice.Key, openAiVoice.Key }; };
+            Brain.Secrets = delegate { Cloud remote = Brain.Remote; return new[] { remote == null ? null : remote.Key, Brain.ServerKey, voice.Key, fishVoice.Key, openAiVoice.Key, openRouterVoice.Key }; };
             voice.VoiceId = string.IsNullOrEmpty(Saved.VoiceId) ? null : Saved.VoiceId;
             voice.Model = Saved.SpeechModel;
             elevenLabs = new ElevenLabsSpeaker(voice);
@@ -1122,6 +1125,11 @@ namespace CapriDesktop
             fishVoice.Reference = Saved.FishVoiceId;
             openAiVoice.Key = OpenAiSpeaker.ReadKey(Program.Smoke ?? folder);
             openAiVoice.VoiceName = Saved.OpenAiVoiceId;
+            openRouterVoice.Key = OpenRouterSpeaker.ReadKey(Program.Smoke ?? folder);
+            openRouterVoice.Model = Saved.OpenRouterVoiceModel;
+            openRouterVoice.VoiceName = Saved.OpenRouterVoiceId;
+            openRouterVoice.Sample = () => Hello("sample");
+            openRouterVoice.SampleWords = () => "";
             if (Program.Smoke == null) { Voice.Playback = Limbs.Speak; Voice.Silence = Limbs.Hush; }
             InitializeNativeAdapters();
             if (Program.Smoke == null)
@@ -1473,6 +1481,7 @@ namespace CapriDesktop
             TickClones();
             Desk.BindScreens(Screens.All);
             TickNameListening();
+            TickConversation();
             TickHearing();
             if (ContextMenu.IsOpen && Desk is HyprlandDesk menuDesk && (menuDesk.Desktop.VisualSnapshot == null || menuDesk.Desktop.VisualSnapshot.Locked)) ContextMenu.Close();
             if (releaseSettling && Desk is HyprlandDesk settlingDesk && (settlingDesk.Desktop.VisualSnapshot == null || settlingDesk.Desktop.VisualSnapshot.Locked)) CancelNativeRelease();
@@ -1512,7 +1521,7 @@ namespace CapriDesktop
                 else if (seat != null) HoldSeat(now);
             }
             if (walking && !pressed) Walk(now);
-            if (now >= nextCheck && !away && !pressed)
+            if (now >= nextCheck && !away && !pressed && !InHoloCall)
             {
                 nextCheck = now + 0.25;
                 CheckSeat(now);
@@ -2788,8 +2797,10 @@ namespace CapriDesktop
         internal async Task RunVoiceTurn()
         {
             if (away || quitting || MacQuit.Quitting) return;
-            if (StopListening()) { Talk.Dismiss(); return; }
-            if (Listen == null) { Talk.Answer("(voice)", "Voice chat isn't on this build yet. Type to me for now."); return; }
+            bool follow = followingUp;
+            followingUp = false;
+            if (StopListening()) { conversing = false; listenAt = -1; Talk.Dismiss(); return; }
+            if (Listen == null) { conversing = false; Talk.Answer("(voice)", "Voice chat isn't on this build yet. Type to me for now."); return; }
             Func<Action, CancellationToken, Task<string>> listen = Listen;
             StopHearingTest();
             Typed();
@@ -2815,19 +2826,26 @@ namespace CapriDesktop
                     await Task.WhenAll(nameLifetime, hearingClosing);
                     if (listening != turn) return;
                     StartHearingTap(false);
-                    text = await Task.Run(() => listen(() => Dispatcher.UIThread.Post(delegate
+                    Ears.Patience = follow ? FollowUpPatience : 4;
+                    try
                     {
-                        if (listening == turn) Talk.Thinking("(hearing your words · TALK to cancel)");
-                    }), turn.Token));
+                        text = await Task.Run(() => listen(() => Dispatcher.UIThread.Post(delegate
+                        {
+                            if (listening == turn) Talk.Thinking("(hearing your words · TALK to cancel)");
+                        }), turn.Token));
+                    }
+                    finally { Ears.Patience = 4; }
                 }
                 catch (IOException error) { problem = error.Message; }
                 catch (Exception) { problem = "My offline ears stopped. Try TALK again."; }
                 if (listening != turn) return;
                 FinishListening(turn);
+                if (string.IsNullOrWhiteSpace(text) && follow && problem == null) { conversing = false; Talk.Dismiss(); NotifySettings(); return; }
                 Chimes.Play(Chime.Heard);
-                if (!string.IsNullOrWhiteSpace(text)) { hearing.Heard(); Hear(text, true); }
+                if (!string.IsNullOrWhiteSpace(text)) { hearing.Heard(); if (Program.Smoke == null) StartConversation(); Hear(text, true); }
                 else
                 {
+                    conversing = false;
                     if (problem != null) hearing.Failed(problem); else hearing.Missed();
                     Talk.Answer("(voice)", problem ?? "I didn't catch that. Try TALK again.");
                 }
@@ -3521,7 +3539,7 @@ namespace CapriDesktop
             voice.Stop();
             ISpeaker speaker = Speaker;
             int speechTicket = speechGeneration;
-            string id = speaker == elevenLabs ? voice.VoiceId : speaker is FishSpeaker ? Speakers.Fish + "\n" + fishVoice.Reference : speaker is OpenAiSpeaker ? Speakers.OpenAi + "\n" + openAiVoice.VoiceName : Saved.VoiceProvider + "\n" + localVoice.Url + "\n" + localVoice.Model + "\n" + localVoice.Speaker + "\n" + localVoice.Format;
+            string id = speaker == elevenLabs ? voice.VoiceId : speaker is FishSpeaker ? Speakers.Fish + "\n" + fishVoice.Reference : speaker is OpenAiSpeaker ? Speakers.OpenAi + "\n" + openAiVoice.VoiceName : speaker is OpenRouterSpeaker ? Speakers.OpenRouter + "\n" + openRouterVoice.Using + "\n" + openRouterVoice.Speaker : Saved.VoiceProvider + "\n" + localVoice.Url + "\n" + localVoice.Model + "\n" + localVoice.Speaker + "\n" + localVoice.Format;
             byte[] said = styleVoice == id ? styleSaid : null;
             Talk.Thinking("(voice check)");
             ThreadPool.QueueUserWorkItem(delegate
@@ -3643,7 +3661,7 @@ namespace CapriDesktop
                 else sleepIdle = idle;
                 return;
             }
-            if (SleepAfter <= 0 || idle < SleepAfter || !Drowsy) return;
+            if (SleepAfter <= 0 || idle < SleepAfter || Now - nameHeardAt < SleepAfter || !Drowsy) return;
             Play(seat != null ? perchSleep : sleep);
             sleepIdle = idle;
             sleptAt = Mouse();
@@ -7117,7 +7135,7 @@ namespace CapriDesktop
         {
             get
             {
-                return Speakers.Pick(Saved.VoiceProvider, elevenLabs, fishVoice, openAiVoice, localVoice, ownedVoice, noVoice);
+                return Speakers.Pick(Saved.VoiceProvider, elevenLabs, fishVoice, openAiVoice, openRouterVoice, localVoice, ownedVoice, noVoice);
             }
         }
 
@@ -7134,6 +7152,7 @@ namespace CapriDesktop
                 if (picked == Speakers.Local) return localVoice.Ready ? "My voice is off. Pick CUSTOM LOCAL under Mainframe > VOICE." : "Set up CUSTOM LOCAL under Mainframe > VOICE.";
                 if (picked == Speakers.Fish) return fishVoice.Ready ? "My voice is off. Turn my Fish Audio voice back on in my right-click menu under VOICE." : "Add your Fish Audio key in my right-click menu under VOICE.";
                 if (picked == Speakers.OpenAi) return openAiVoice.Ready ? "My voice is off. Turn my OpenAI voice back on in my right-click menu under VOICE." : "Add your OpenAI key in my right-click menu under VOICE.";
+                if (picked == Speakers.OpenRouter) return openRouterVoice.Ready ? "My voice is off. Pick CLOUD VOICE under Mainframe > VOICE." : "Add your OpenRouter key under Mainframe > VOICE.";
                 return voice.Ready ? "My voice is off. Pick CLOUD VOICE under Mainframe > VOICE." : "Add your ElevenLabs key under Mainframe > VOICE.";
             }
         }
@@ -7485,6 +7504,7 @@ namespace CapriDesktop
                 if (picked == Speakers.Local) return "local " + LocalWhere + " | " + (string.IsNullOrEmpty(localVoice.Speaker) ? "server's voice" : localVoice.Speaker) + " | " + quiet;
                 if (picked == Speakers.Fish) return "fish audio | " + (fishVoice.Key == null ? "no key" : "key " + Voice.Tail(fishVoice.Key)) + " | " + FishName() + " | " + quiet;
                 if (picked == Speakers.OpenAi) return "openai | " + (openAiVoice.Key == null ? "no key" : "key " + Voice.Tail(openAiVoice.Key)) + " | " + openAiVoice.Speaker + " | " + quiet;
+                if (picked == Speakers.OpenRouter) return "openrouter | " + (openRouterVoice.Key == null ? "no key" : "key " + Voice.Tail(openRouterVoice.Key)) + " | " + openRouterVoice.Using + " | " + OpenRouterName() + " | " + quiet;
                 return (voice.Key == null ? "no key" : "key " + Voice.Tail(voice.Key)) + " | " + (VoiceName() ?? "no voice") + " | " + quiet;
             }
         }
@@ -7549,6 +7569,8 @@ namespace CapriDesktop
         internal const string OpenAiVoiceMigration = "Needs a separate Realtime migration";
         internal const string OpenAiVoiceSwap = "Changing the model here cannot migrate it";
         internal const string CloudVoiceFailure = "If voice fails, I type; no automatic paid fallback";
+        internal const string OpenRouterVoiceFree = "Free models are rate limited";
+        internal const string OpenRouterVoiceOwn = "With no voice picked, it copies her own voice";
 
         internal void AskFishKey()
         {
@@ -7637,6 +7659,61 @@ namespace CapriDesktop
             voiceProblem = null;
             RefreshVoice();
         }
+
+        internal void AskOpenRouterKey()
+        {
+            ComeBack();
+            Talk.AskKey("(openrouter key)", "Paste your OpenRouter key and press Enter. It stays on this computer. " + OpenRouterVoiceFree + ". " + OpenRouterVoiceOwn + ". " + CloudVoiceFailure + ".", SaveOpenRouterKey);
+        }
+
+        internal void SaveOpenRouterKey(string key)
+        {
+            key = (key ?? "").Trim();
+            if (key.Length == 0) return;
+            if (!openRouterVoice.SaveKey(Program.Smoke ?? folder, key)) { Talk.Answer("(openrouter key)", "I couldn't save your OpenRouter key."); return; }
+            Saved.Silent = false;
+            voiceProblem = null;
+            Save();
+            Talk.Answer("(openrouter key)", "Key saved. I'll speak with " + openRouterVoice.Using + " and " + OpenRouterName() + ".");
+        }
+
+        internal void AskOpenRouterVoice()
+        {
+            ComeBack();
+            Talk.AskFor("(openrouter voice)", "Type a voice for " + openRouterVoice.Using + " and press Enter. A dash goes back to her own voice.", delegate(string typed)
+            {
+                if (SetOpenRouterVoice(typed)) Talk.Answer("(openrouter voice)", "Saved. Press Test voice to hear it.");
+            });
+        }
+
+        internal bool SetOpenRouterVoice(string typed)
+        {
+            string value = (typed ?? "").Trim();
+            if (value == "-") value = "";
+            openRouterVoice.VoiceName = Saved.OpenRouterVoiceId = value.Length == 0 ? null : value;
+            voiceProblem = null;
+            Save();
+            return true;
+        }
+
+        internal void SetOpenRouterModel(string model)
+        {
+            string value = (model ?? "").Trim();
+            if (value == OpenRouterSpeaker.Free) value = "";
+            if (value != (Saved.OpenRouterVoiceModel ?? "")) openRouterVoice.VoiceName = Saved.OpenRouterVoiceId = null;
+            openRouterVoice.Model = Saved.OpenRouterVoiceModel = value.Length == 0 ? null : value;
+            voiceProblem = null;
+            Save();
+        }
+
+        internal void ForgetOpenRouterKey()
+        {
+            openRouterVoice.ForgetKey(Program.Smoke ?? folder);
+            voiceProblem = null;
+            RefreshVoice();
+        }
+
+        private string OpenRouterName() { return openRouterVoice.Speaker.Length == 0 ? "her own voice" : openRouterVoice.Speaker; }
 
         internal bool VoiceWorking { get { return Speaks && voiceProblem == null; } }
 
@@ -7802,6 +7879,11 @@ namespace CapriDesktop
                 RefreshOpenAiVoice();
                 return;
             }
+            if (picked == Speakers.OpenRouter)
+            {
+                RefreshOpenRouterVoice();
+                return;
+            }
             if (voice.Key == null)
             {
                 MenuItem add = new MenuItem { Header = "Add ElevenLabs key..." };
@@ -7901,6 +7983,35 @@ namespace CapriDesktop
             if (voiceProblem != null) voiceMenu.Items.Add(new MenuItem { Header = voiceProblem, IsEnabled = false });
         }
 
+        private void RefreshOpenRouterVoice()
+        {
+            MenuItem speak = new MenuItem { Header = "Speak replies", ToggleType = MenuItemToggleType.CheckBox, IsChecked = Speaks, IsEnabled = openRouterVoice.Ready };
+            speak.Click += Guarded(delegate { SetSpeak(Saved.Silent); });
+            voiceMenu.Items.Add(speak);
+            voiceMenu.Items.Add(new Separator());
+            MenuItem key = new MenuItem { Header = openRouterVoice.Key == null ? "Add OpenRouter key..." : "Change OpenRouter key..." };
+            key.Click += Guarded(delegate { AskOpenRouterKey(); });
+            MenuItem voice = new MenuItem { Header = "Voice: " + OpenRouterName() + "..." };
+            voice.Click += Guarded(delegate { AskOpenRouterVoice(); });
+            voiceMenu.Items.Add(key);
+            voiceMenu.Items.Add(voice);
+            voiceMenu.Items.Add(new MenuItem { Header = "Model: " + openRouterVoice.Using, IsEnabled = false });
+            voiceMenu.Items.Add(new MenuItem { Header = OpenRouterVoiceFree, IsEnabled = false });
+            voiceMenu.Items.Add(new MenuItem { Header = OpenRouterVoiceOwn, IsEnabled = false });
+            voiceMenu.Items.Add(new MenuItem { Header = CloudVoiceFailure, IsEnabled = false });
+            if (openRouterVoice.Key != null)
+            {
+                MenuItem remove = new MenuItem { Header = "Remove key ending " + Voice.Tail(openRouterVoice.Key) };
+                remove.Click += Guarded(delegate { ForgetOpenRouterKey(); });
+                voiceMenu.Items.Add(remove);
+            }
+            voiceMenu.Items.Add(new Separator());
+            MenuItem test = new MenuItem { Header = "Test voice", IsEnabled = Speaks };
+            test.Click += Guarded(delegate { HearStyle(); });
+            voiceMenu.Items.Add(test);
+            if (voiceProblem != null) voiceMenu.Items.Add(new MenuItem { Header = voiceProblem, IsEnabled = false });
+        }
+
         private void RefreshOpenAiVoice()
         {
             MenuItem speak = new MenuItem { Header = "Speak replies", ToggleType = MenuItemToggleType.CheckBox, IsChecked = Speaks, IsEnabled = openAiVoice.Ready };
@@ -7951,6 +8062,8 @@ namespace CapriDesktop
             [DataMember] internal string LocalVoiceFormat;
             [DataMember] internal string FishVoiceId;
             [DataMember] internal string OpenAiVoiceId;
+            [DataMember] internal string OpenRouterVoiceModel;
+            [DataMember] internal string OpenRouterVoiceId;
             [DataMember] internal string BrainServer;
             [DataMember] internal string ServerModel;
             [DataMember] internal int MainframeSize;
@@ -8049,6 +8162,8 @@ namespace CapriDesktop
             saved.LocalVoiceFormat = newer.LocalVoiceFormat;
             saved.FishVoiceId = newer.FishVoiceId;
             saved.OpenAiVoiceId = newer.OpenAiVoiceId;
+            saved.OpenRouterVoiceModel = newer.OpenRouterVoiceModel;
+            saved.OpenRouterVoiceId = newer.OpenRouterVoiceId;
             saved.BrainServer = newer.BrainServer;
             saved.ServerModel = newer.ServerModel;
             saved.MainframeSize = FrameSize(newer.MainframeSize);
@@ -8082,7 +8197,7 @@ namespace CapriDesktop
 
         internal static NewSettings Newest(Settings saved)
         {
-            return new NewSettings { NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
+            return new NewSettings { NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, OpenRouterVoiceModel = saved.OpenRouterVoiceModel, OpenRouterVoiceId = saved.OpenRouterVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
                 MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, NoAi = saved.NoAi, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,
                 CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, HistoryRetention = saved.HistoryRetention ?? saved.SidecarHistoryRetention, CapriInteractive = saved.CapriInteractive, InteractiveSpan = saved.InteractiveSpan };
         }

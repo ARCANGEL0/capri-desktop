@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace CapriDesktop
@@ -117,6 +120,111 @@ namespace CapriDesktop
             body.Append(",\"voice\":").Append(Voice.Quote(Speaker));
             body.Append(",\"response_format\":\"wav\"}");
             return CloudVoice.Post(endpoint, key, null, body.ToString(), Name, false, patience);
+        }
+    }
+
+    internal sealed class OpenRouterSpeaker : ISpeaker
+    {
+        internal const string Default = "https://openrouter.ai/api/v1";
+        internal const string Free = "fish-audio/s3-pro:free";
+        internal volatile string Url = Default;
+        internal volatile string Model;
+        internal volatile string VoiceName;
+        internal volatile string Key;
+        internal volatile Func<byte[]> Sample;
+        internal volatile Func<string> SampleWords;
+        internal volatile int Patience = 30000;
+
+        public string Name { get { return "OpenRouter"; } }
+        public bool Ready { get { return Key != null; } }
+
+        internal string Address { get { string url = Url; return string.IsNullOrWhiteSpace(url) ? Default : url; } }
+        internal string Using { get { string model = (Model ?? "").Trim(); return model.Length == 0 ? Free : model; } }
+        internal string Speaker { get { return (VoiceName ?? "").Trim(); } }
+
+        internal static string KeyFile(string folder) { return Path.Combine(folder, "voice-openrouter-key"); }
+
+        internal static string ReadKey(string folder) { return SecretFile.Read(KeyFile(folder)); }
+
+        internal bool SaveKey(string folder, string key)
+        {
+            key = (key ?? "").Trim();
+            if (key.Length == 0) return false;
+            if (!SecretFile.Write(KeyFile(folder), key, "OpenRouter key")) return false;
+            Key = key;
+            return true;
+        }
+
+        internal bool ForgetKey(string folder)
+        {
+            if (!SecretFile.Write(KeyFile(folder), null, "OpenRouter key")) return false;
+            Key = null;
+            return true;
+        }
+
+        internal static Uri Endpoint(string url) { return CloudVoice.Endpoint(url, false); }
+
+        public byte[] Speak(string text)
+        {
+            string key = Key;
+            if (string.IsNullOrEmpty(key)) throw new VoiceException("Paste your OpenRouter key first.");
+            int patience = Math.Max(1000, Patience);
+            StringBuilder body = new StringBuilder("{");
+            body.Append("\"model\":").Append(Voice.Quote(Using));
+            body.Append(",\"input\":").Append(Voice.Quote(Voice.Sayable(Voice.Uncued(text))));
+            string voice = Speaker;
+            byte[] sample = Sample == null ? null : Sample();
+            if (voice.Length > 0) body.Append(",\"voice\":").Append(Voice.Quote(voice));
+            else if (sample != null && sample.Length > 0)
+            {
+                body.Append(",\"input_references\":[{\"type\":\"input_audio\",\"input_audio\":{\"data\":");
+                body.Append(Voice.Quote("data:audio/wav;base64," + Convert.ToBase64String(sample))).Append("}}");
+                string words = SampleWords == null ? null : SampleWords();
+                if (!string.IsNullOrEmpty(words)) body.Append(",{\"type\":\"text\",\"text\":").Append(Voice.Quote(words)).Append('}');
+                body.Append(']');
+            }
+            body.Append(",\"response_format\":\"pcm\"}");
+            return CloudVoice.Post(Endpoint(Address), key, null, body.ToString(), Name, false, patience);
+        }
+
+        internal sealed class Choice
+        {
+            internal string Id;
+            internal string[] Voices;
+        }
+
+        internal static List<Choice> Models(string url, int patience)
+        {
+            Uri speech = Endpoint(url);
+            UriBuilder list = new UriBuilder(speech);
+            list.Path = speech.AbsolutePath.Substring(0, speech.AbsolutePath.Length - "/audio/speech".Length) + "/models";
+            list.Query = "output_modalities=speech";
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(list.Uri);
+            request.UserAgent = "Capri-Desktop";
+            request.Timeout = patience;
+            request.ReadWriteTimeout = patience;
+            List<Choice> found = new List<Choice>();
+            try
+            {
+                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (Stream stream = response.GetResponseStream())
+                using (JsonDocument models = JsonDocument.Parse(stream))
+                {
+                    if (!models.RootElement.TryGetProperty("data", out JsonElement rows) || rows.ValueKind != JsonValueKind.Array) return found;
+                    foreach (JsonElement row in rows.EnumerateArray())
+                    {
+                        if (!row.TryGetProperty("id", out JsonElement id) || id.ValueKind != JsonValueKind.String) continue;
+                        List<string> voices = new List<string>();
+                        if (row.TryGetProperty("supported_voices", out JsonElement named) && named.ValueKind == JsonValueKind.Array)
+                            foreach (JsonElement one in named.EnumerateArray()) if (one.ValueKind == JsonValueKind.String) voices.Add(one.GetString());
+                        found.Add(new Choice { Id = id.GetString(), Voices = voices.ToArray() });
+                    }
+                }
+            }
+            catch (WebException) { throw new VoiceException("Can't reach OpenRouter for its voice models. Check your internet connection."); }
+            catch (JsonException) { throw new VoiceException("OpenRouter sent a voice model list Capri can't read."); }
+            found.Sort((a, b) => a.Id == Free ? -1 : b.Id == Free ? 1 : string.CompareOrdinal(a.Id, b.Id));
+            return found;
         }
     }
 
@@ -237,7 +345,7 @@ namespace CapriDesktop
         {
             if (reply.Length == 0) throw new VoiceException(name + " sent back no sound.");
             int rate;
-            short[] samples = LocalSpeaker.Pcm16(reply, out rate);
+            short[] samples = LocalSpeaker.Pcm16(reply, out rate) ?? Raw(reply, type, out rate);
             if (samples == null)
             {
                 if (Regex.IsMatch(type ?? "", "json|text|html", RegexOptions.IgnoreCase) || reply[0] == '{' || reply[0] == '<')
@@ -246,6 +354,27 @@ namespace CapriDesktop
             }
             if (samples.Length == 0) throw new VoiceException(name + " sent back no sound.");
             return Voice.Wave(samples, rate);
+        }
+
+        private static short[] Raw(byte[] reply, string type, out int rate)
+        {
+            rate = 0;
+            Match raw = Regex.Match(type ?? "", @"^\s*audio/pcm\b(.*)$", RegexOptions.IgnoreCase);
+            if (!raw.Success) return null;
+            Match hz = Regex.Match(raw.Groups[1].Value, @"rate=(\d{4,6})", RegexOptions.IgnoreCase);
+            Match count = Regex.Match(raw.Groups[1].Value, @"channels=(\d)", RegexOptions.IgnoreCase);
+            rate = hz.Success ? int.Parse(hz.Groups[1].Value, CultureInfo.InvariantCulture) : 24000;
+            int channels = count.Success ? int.Parse(count.Groups[1].Value, CultureInfo.InvariantCulture) : 1;
+            if (rate < 1000 || rate > 384000 || channels < 1) return null;
+            int frames = reply.Length / 2 / channels;
+            short[] mono = new short[frames];
+            for (int i = 0; i < frames; i++)
+            {
+                int sum = 0;
+                for (int c = 0; c < channels; c++) sum += BitConverter.ToInt16(reply, (i * channels + c) * 2);
+                mono[i] = (short)(sum / channels);
+            }
+            return mono;
         }
 
         private static string Said(string reply)

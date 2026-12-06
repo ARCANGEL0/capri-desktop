@@ -12,6 +12,9 @@ import sys
 import time
 
 MAX_MESSAGE = 65536
+STREAM_AGE = 30 * 16000
+STREAM_QUIET = 2 * 16000
+STREAM_LIMIT = 120 * 16000
 
 
 def emit(event, **fields):
@@ -55,7 +58,7 @@ class Decoder:
             update_interval=0.16,
             options={"ort_providers": "cpu", "vad_window_duration": 0.35,
                      "vad_max_segment_duration": 15.0, "log_output_text": False,
-                     "keyterms": "Capri,terminal,fastfetch,YouTube", "keyterm_boost": 2.0})
+                     "keyterms": "Capri,Hey Capri,terminal,fastfetch,YouTube", "keyterm_boost": 5.0})
         self.stream = None
         self.session_id = ""
         self.serial = 0
@@ -69,6 +72,8 @@ class Decoder:
         self.closed_gate = False
         self.total_samples = 0
         self.last_wake_sample = -32000
+        self.active = set()
+        self.heard_sample = 0
         self.verify_thread_affinity()
 
     def verify_thread_affinity(self):
@@ -95,6 +100,8 @@ class Decoder:
         self.stream_start_sample = self.total_samples
         self.revisions = {}
         self.completed = set()
+        self.active = set()
+        self.heard_sample = self.total_samples
         self.stream = self.transcriber.create_stream(update_interval=0.16)
         self.stream.add_listener(self.on_transcript)
         self.stream.start()
@@ -108,6 +115,11 @@ class Decoder:
             return
         line = event.line
         identity = f"{self.session_id}:{self.serial}:{line.line_id}"
+        self.heard_sample = self.total_samples
+        if isinstance(event, LineCompleted):
+            self.active.discard(identity)
+        else:
+            self.active.add(identity)
         if isinstance(event, LineStarted):
             emit("speech_started", session_id=self.session_id, utterance_id=identity,
                  speech_start_sample=self.stream_start_sample + round(line.start_time * 16000))
@@ -166,6 +178,9 @@ class Decoder:
                     return
         samples = self.np.frombuffer(pcm, dtype="<i2").astype(self.np.float32) / 32768.0
         self.stream.add_audio(samples.tolist(), 16000)
+        age = self.total_samples - self.stream_start_sample
+        if not self.active and (age >= STREAM_LIMIT or age >= STREAM_AGE and self.total_samples - self.heard_sample >= STREAM_QUIET):
+            self.make_stream()
         self.verify_thread_affinity()
 
     def gate(self, closed):
@@ -198,7 +213,7 @@ def main():
         emit("ready", backend="moonshine-tiny-streaming-en", cpu_affinity=sorted(os.sched_getaffinity(0)) if sys.platform == 'linux' else [],
              code_revision=manifest["moonshine"]["source_revision"],
              weight_revision=manifest["moonshine"]["weight_revision"], wake_phrase="Hey Jarvis",
-             keyterms=["Capri", "terminal", "fastfetch", "YouTube"], keyterm_boost=2.0,
+             keyterms=["Capri", "Hey Capri", "terminal", "fastfetch", "YouTube"], keyterm_boost=5.0,
              native_ort_mode="single-thread sequential", thread_audit=decoder.verify_thread_affinity())
         while True:
             raw = sys.stdin.buffer.readline(MAX_MESSAGE + 1)

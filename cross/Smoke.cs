@@ -1999,11 +1999,15 @@ namespace CapriDesktop
                     if (Ears.Words(silent, CancellationToken.None).GetAwaiter().GetResult().Length != 0) throw new Exception("A silent mic gave her words.");
                 for (int frame = 6; frame < 15; frame += 2)
                     for (int i = frame * 640; i < (frame + 1) * 640; i += 2) { pcm[i] = 32; pcm[i + 1] = 1; }
+                using (var clicks = new MemoryStream(pcm))
+                    if (Ears.Words(clicks, CancellationToken.None).GetAwaiter().GetResult().Length != 0) throw new Exception("Key clicks gave her words.");
+                Array.Clear(pcm);
+                for (int i = 6 * 640; i < 31 * 640; i += 2) { short level = (short)(i % 16 < 8 ? 600 : -600); pcm[i] = (byte)level; pcm[i + 1] = (byte)(level >> 8); }
                 using (var sound = new MemoryStream(pcm))
                 {
                     int started = 0;
                     short[] said = Ears.Words(sound, CancellationToken.None, () => started++).GetAwaiter().GetResult();
-                    if (said.Length != 17600 || said[1920] != 288) throw new Exception("She missed quiet speech with gaps or didn't stop at silence.");
+                    if (said.Length != 22720) throw new Exception("She missed half a second of quiet speech or didn't stop at silence: " + said.Length);
                     if (started != 1) throw new Exception("Her 15 seconds didn't start once at the first audio: " + started);
                     if (!Ears.Lost(true, true).Contains("still waiting") || Ears.Lost(true, true).Contains("System Settings") || !Ears.Lost(true, false).Contains("System Settings"))
                         throw new Exception("A slow Allow and a mic she can't use got the same words.");
@@ -2074,7 +2078,7 @@ namespace CapriDesktop
             pet.Listen = null;
             pet.Talk.Dismiss();
             if (OperatingSystem.IsMacOS() && !File.Exists(Path.Combine(AppContext.BaseDirectory, "capri-mic"))) throw new Exception("Her Mac mic helper isn't next to her app.");
-            checks.Add("PASS " + (OperatingSystem.IsMacOS() ? "Mac TALK: her mic helper ships with her, she" : "Linux TALK: she") + " waits for name listening to release the mic, hears quiet speech with gaps, stops at silence, starts her 15 seconds at the first audio and says she was still waiting when nobody answered the mic prompt, drops a cancelled turn, submits once and shows a waiting line after the reply");
+            checks.Add("PASS " + (OperatingSystem.IsMacOS() ? "Mac TALK: her mic helper ships with her, she" : "Linux TALK: she") + " waits for name listening to release the mic, ignores key clicks, hears half a second of quiet speech, stops at silence, starts her 15 seconds at the first audio and says she was still waiting when nobody answered the mic prompt, drops a cancelled turn, submits once and shows a waiting line after the reply");
             return true;
         }
 
@@ -3764,7 +3768,7 @@ namespace CapriDesktop
             frame.HoldRow(frame.Row("Dance to music"));
             frame.Strike(Avalonia.Input.Key.Tab);
             bool fromMiddle = frame.HeldSection != "MOVES" && frame.HeldFirst;
-            if (main != "BRAIN VOICE CAPRI" || mainBack != "CAPRI VOICE BRAIN" || !page.StartsWith("YOU VOICE MOVES ", StringComparison.Ordinal) || !page.EndsWith(" CAPRI WATCH BRAIN HABITS", StringComparison.Ordinal) || !reversed || !fromMiddle)
+            if (main != "BRAIN VOICE CAPRI" || mainBack != "CAPRI VOICE BRAIN" || !page.StartsWith("YOU VOICE MOVES ", StringComparison.Ordinal) || !page.EndsWith(" CAPRI WATCH BRAIN HABITS INPUT", StringComparison.Ordinal) || !reversed || !fromMiddle)
                 throw new Exception("Tab between her Mainframe's sections went wrong: main " + main + " / back " + mainBack + " / Settings " + page + " / back " + pageBack + " / from Dance to music " + frame.HeldSection + ", first " + frame.HeldFirst);
             checks.Add("PASS Mainframe Tab and Shift+Tab: Tab jumps to the first option of the next section and Shift+Tab to the one before, BRAIN, VOICE, CAPRI on her main page and YOU, VOICE, MOVES and on through both columns of Settings, wrapping at either end");
 
@@ -7975,6 +7979,23 @@ namespace CapriDesktop
                         frame.PickVoiceTier(mode);
                         if (pet.MainframeVoiceMode != mode || mode == 0 && !SettingsCopy().Silent || mode == 2 && SettingsCopy().VoiceProvider != Speakers.Local || mode == 3 && SettingsCopy().VoiceProvider != Speakers.ElevenLabs) throw new Exception("The voice tiers changed their saved meaning.");
                     }
+                    frame.PickVoiceTier(3); frame.Change("Cloud voice", 3);
+                    if (SettingsCopy().VoiceProvider != Speakers.OpenRouter || pet.MainframeVoiceMode != 3 || pet.MainframeCloudKey != null) throw new Exception("The Mainframe cloud voice picker did not pick OpenRouter.");
+                    MainframeEnter(frame, "Cloud voice API key", "sk-or-mainframe-test");
+                    if (pet.MainframeCloudKey != "sk-or-mainframe-test" || OpenRouterSpeaker.ReadKey(folder) != "sk-or-mainframe-test" || pet.MainframeVoiceKey != null) throw new Exception("The Mainframe OpenRouter key did not save in its own file.");
+                    if (pet.MainframeOpenRouterModel != OpenRouterSpeaker.Free || !frame.Row("OpenRouter model").IsVisible || !frame.Row("Cloud voice name").IsVisible || frame.Row("ElevenLabs voice ID").IsVisible) throw new Exception("The Mainframe OpenRouter rows did not show its free model and voice.");
+                    MainframeEnter(frame, "Cloud voice name", "tara");
+                    if (SettingsCopy().OpenRouterVoiceId != "tara" || !pet.VoiceStatus.Contains("| tara |")) throw new Exception("The Mainframe OpenRouter voice did not save.");
+                    MainframeEnter(frame, "Cloud voice name", "");
+                    if (SettingsCopy().OpenRouterVoiceId != null || !pet.VoiceStatus.Contains("| her own voice |")) throw new Exception("An empty OpenRouter voice did not go back to her own voice.");
+                    frame.Change("Cloud voice", 1);
+                    if (SettingsCopy().VoiceProvider != Speakers.Fish || pet.MainframeCloudKey != null || frame.Row("OpenRouter model").IsVisible) throw new Exception("Switching CLOUD VOICE to Fish Audio kept OpenRouter's key or rows.");
+                    frame.Change("Cloud voice", 3);
+                    MainframeEnter(frame, "Cloud voice API key", "");
+                    if (pet.MainframeCloudKey != null || OpenRouterSpeaker.ReadKey(folder) != null) throw new Exception("Forget did not remove the OpenRouter key.");
+                    frame.Change("Cloud voice", 0);
+                    if (SettingsCopy().VoiceProvider != Speakers.ElevenLabs || !frame.Row("ElevenLabs API key").IsVisible) throw new Exception("CLOUD VOICE did not go back to ElevenLabs.");
+                    checks.Add("PASS Mainframe CLOUD VOICE: it picks ElevenLabs, Fish Audio, OpenAI or OpenRouter, each with its own key file and rows, OpenRouter starts on its free model with her own voice, saves a picked voice, and Forget removes only that key");
                     pet.SelectLocalBrain(); frame.Sync(); pet.SetAdvancedSettings(true); frame.ShowSettings(true);
                     MainframeEnter(frame, "Local server address", server.Address);
                     MainframeWait(() => pet.Saved.BrainServer == server.Address, "her own brain server");
@@ -9742,13 +9763,14 @@ namespace CapriDesktop
             pet.SetSpeak(true);
             pet.SetVoiceProvider(Speakers.Off);
             fail("Off", !pet.Speaks && pet.VoiceStatus == "off | no voice | quiet" && pet.VoiceMenu == "Provider: Off | - | No voice provider. She types her replies. (off)" && pet.Speaker.Name == "none");
-            foreach (string cloud in new[] { Speakers.Fish, Speakers.OpenAi })
+            foreach (string cloud in new[] { Speakers.Fish, Speakers.OpenAi, Speakers.OpenRouter })
             {
                 pet.SetVoiceProvider(cloud);
                 string disclosure = pet.VoiceMenu;
                 fail("cloud voice lifetime disclosed for " + cloud,
                     disclosure.Contains("If voice fails, I type; no automatic paid fallback") &&
                     (cloud == Speakers.Fish ? disclosure.Contains("Free window advertised through 30 November 2026") && disclosure.Contains("Availability after that is unconfirmed")
+                        : cloud == Speakers.OpenRouter ? disclosure.Contains("Free models are rate limited") && disclosure.Contains("With no voice picked, it copies her own voice") && disclosure.Contains("Model: " + OpenRouterSpeaker.Free)
                         : disclosure.Contains("Speech model shuts down 6 January 2027") && disclosure.Contains("Needs a separate Realtime migration") && disclosure.Contains("Changing the model here cannot migrate it")));
                 pet.SetSpeak(true);
                 pet.MainframeVoiceModePick(0);

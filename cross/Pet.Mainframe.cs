@@ -417,7 +417,129 @@ namespace CapriDesktop
             else if (Brain.Server != null) PickServerModel(model.Trim());
             else PickBrain(model.Trim());
         }
-        private string CloudProviderPick() { string picked = Speakers.Known(Saved.VoiceProvider); return picked == Speakers.Fish || picked == Speakers.OpenAi ? picked : Speakers.ElevenLabs; }
+        private string CloudProviderPick() { string picked = Speakers.Known(Saved.VoiceProvider); return picked == Speakers.Fish || picked == Speakers.OpenAi || picked == Speakers.OpenRouter ? picked : Speakers.ElevenLabs; }
+        internal static readonly string[] CloudVoiceIds = { Speakers.ElevenLabs, Speakers.Fish, Speakers.OpenAi, Speakers.OpenRouter };
+        internal static readonly string[] CloudVoiceNames = { "ElevenLabs", "Fish Audio", "OpenAI", "OpenRouter" };
+        private static readonly string[] CloudKeyPages = { "https://elevenlabs.io/app/settings/api-keys", "https://fish.audio/app/api-keys/", "https://platform.openai.com/api-keys", "https://openrouter.ai/settings/keys" };
+        private List<OpenRouterSpeaker.Choice> openRouterModels;
+        private bool openRouterListing;
+        internal int MainframeCloudVoice { get { return Array.IndexOf(CloudVoiceIds, CloudProviderPick()); } }
+        internal string MainframeCloudKeyPage { get { return CloudKeyPages[MainframeCloudVoice]; } }
+        internal void MainframePickCloudVoice(int pick)
+        {
+            if (pick < 0 || pick >= CloudVoiceIds.Length) return;
+            SetVoiceProvider(CloudVoiceIds[pick]);
+            SetSpeak(true);
+            if (CloudVoiceIds[pick] == Speakers.OpenRouter) MainframeLoadOpenRouterModels();
+        }
+        internal string MainframeCloudKey
+        {
+            get
+            {
+                string picked = CloudProviderPick();
+                return picked == Speakers.Fish ? fishVoice.Key : picked == Speakers.OpenAi ? openAiVoice.Key : picked == Speakers.OpenRouter ? openRouterVoice.Key : voice.Key;
+            }
+        }
+        internal void MainframeSaveCloudKey(string key)
+        {
+            string picked = CloudProviderPick();
+            if (picked == Speakers.Fish) SaveFishKey(key);
+            else if (picked == Speakers.OpenAi) SaveOpenAiKey(key);
+            else if (picked == Speakers.OpenRouter) { SaveOpenRouterKey(key); MainframeLoadOpenRouterModels(); }
+            else SaveVoiceKey(key);
+        }
+        internal void MainframeForgetCloudKey()
+        {
+            string picked = CloudProviderPick();
+            if (picked == Speakers.Fish) ForgetFishKey();
+            else if (picked == Speakers.OpenAi) ForgetOpenAiKey();
+            else if (picked == Speakers.OpenRouter) ForgetOpenRouterKey();
+            else ForgetVoice();
+            Save();
+        }
+        internal string MainframeCloudVoiceName
+        {
+            get
+            {
+                string picked = CloudProviderPick();
+                return picked == Speakers.Fish ? fishVoice.Reference ?? "" : picked == Speakers.OpenAi ? openAiVoice.VoiceName ?? "" : picked == Speakers.OpenRouter ? openRouterVoice.Speaker : Saved.VoiceId ?? "";
+            }
+        }
+        internal string MainframeCloudVoiceCue
+        {
+            get
+            {
+                string picked = CloudProviderPick();
+                return picked == Speakers.Fish ? "Voice ID or fish.audio link" : picked == Speakers.OpenAi ? "Voice, like marin" : picked == Speakers.OpenRouter ? "Her own voice" : "Voice ID";
+            }
+        }
+        internal void MainframeSetCloudVoice(string typed)
+        {
+            string picked = CloudProviderPick();
+            if (picked == Speakers.Fish) SetFishVoice(typed);
+            else if (picked == Speakers.OpenAi) SetOpenAiVoice(typed);
+            else if (picked == Speakers.OpenRouter) SetOpenRouterVoice(typed);
+            NotifySettings();
+        }
+        internal string MainframeCloudNote
+        {
+            get
+            {
+                string picked = CloudProviderPick();
+                if (picked == Speakers.Fish) return fishVoice.Key == null ? "Connect your Fish Audio key." : "Fish Audio · " + FishName();
+                if (picked == Speakers.OpenAi) return openAiVoice.Key == null ? "Connect your OpenAI key." : "OpenAI · " + openAiVoice.Speaker;
+                if (picked == Speakers.OpenRouter) return openRouterVoice.Key == null ? "Connect your OpenRouter key. Free models included." : "OpenRouter · " + OpenRouterName();
+                return MainframeVoiceName ?? "Connect your ElevenLabs key.";
+            }
+        }
+        internal string MainframeOpenRouterModel { get { return openRouterVoice.Using; } }
+        internal string[] MainframeOpenRouterModels
+        {
+            get
+            {
+                var ids = new List<string>();
+                if (openRouterModels != null) foreach (OpenRouterSpeaker.Choice choice in openRouterModels) ids.Add(choice.Id);
+                if (ids.IndexOf(openRouterVoice.Using) < 0) ids.Insert(0, openRouterVoice.Using);
+                return ids.ToArray();
+            }
+        }
+        internal string[] MainframeOpenRouterVoiceIds
+        {
+            get
+            {
+                var ids = new List<string> { "" };
+                if (openRouterModels != null) foreach (OpenRouterSpeaker.Choice choice in openRouterModels) if (choice.Id == openRouterVoice.Using) ids.AddRange(choice.Voices);
+                return ids.ToArray();
+            }
+        }
+        internal string[] MainframeOpenRouterVoices { get { string[] ids = MainframeOpenRouterVoiceIds; ids[0] = "Her own voice"; return ids; } }
+        internal void MainframePickOpenRouterModel(int pick)
+        {
+            string[] ids = MainframeOpenRouterModels;
+            if (pick < 0 || pick >= ids.Length) return;
+            SetOpenRouterModel(ids[pick]);
+            NotifySettings();
+        }
+        internal void MainframeLoadOpenRouterModels()
+        {
+            if (openRouterModels != null || openRouterListing || Program.Smoke != null) return;
+            openRouterListing = true;
+            string address = openRouterVoice.Address;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<OpenRouterSpeaker.Choice> found = null;
+                string problem = null;
+                try { found = OpenRouterSpeaker.Models(address, 15000); }
+                catch (VoiceException error) { problem = error.Message; }
+                Dispatcher.UIThread.Post(delegate
+                {
+                    openRouterListing = false;
+                    if (found != null) openRouterModels = found;
+                    else voiceProblem = problem;
+                    NotifySettings();
+                });
+            });
+        }
         internal void MainframeVoiceModePick(int mode)
         {
             if (mode == 0) SetSpeak(false);

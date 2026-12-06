@@ -26,6 +26,7 @@ namespace CapriDesktop
         [DataMember] internal string OwnedAsrManifest;
         [DataMember] internal string MicrophoneNode;
         [DataMember] internal string MicrophoneFingerprint;
+        [DataMember] internal string InputMicrophone;
     }
 
     internal sealed partial class Pet
