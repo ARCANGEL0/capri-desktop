@@ -55,4 +55,22 @@ Configured in `plugin.json` `capri.ask`.
 
 ## Provider + effort
 
-`cybershell/providers.json` holds per-model reasoning effort overrides and custom OpenAI-compatible endpoints. The addon reads this file and applies effort via the same settings mechanism Capri already uses — no core change needed.
+`cybershell/providers.json` holds per-model reasoning effort overrides and custom OpenAI-compatible endpoints:
+
+```json
+{
+  "providers": [
+    {
+      "kind": "openai-compatible",
+      "name": "Custom endpoint",
+      "base_url": "http://127.0.0.1:11434",
+      "models": [
+        { "id": "capri", "effort": "low" }
+      ]
+    }
+  ]
+}
+```
+
+The addon reads this file and applies effort via Capri's existing settings mechanism — no core change needed, so upstream merges stay safe. Effort levels: `low`, `medium`, `high`, `xhigh` (applied only when the model supports it).
+
