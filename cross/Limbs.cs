@@ -60,6 +60,8 @@ namespace CapriDesktop
                 try
                 {
                     path = Path.Combine(Path.GetTempPath(), "capri-voice-" + Guid.NewGuid().ToString("N") + ".wav");
+                    // Apply audio filter layer (glitch/robot voice) if configured
+                    wav = ApplyVoiceFilter(wav);
                     File.WriteAllBytes(path, wav);
                     ProcessStartInfo start = new ProcessStartInfo(Player()) { UseShellExecute = false, CreateNoWindow = true };
                     start.ArgumentList.Add(path);
@@ -81,6 +83,82 @@ namespace CapriDesktop
                     catch (UnauthorizedAccessException error) { Brain.Log("voice", -1, error.Message); }
                 }
             });
+        }
+
+        private static byte[] ApplyVoiceFilter(byte[] wav)
+        {
+            // Read filter settings from cross.json
+            string configPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Capri", "cross.json");
+            if (!File.Exists(configPath)) return wav;
+            try
+            {
+                string json = File.ReadAllText(configPath);
+                // Simple JSON parse for filter settings
+                bool glitchEnabled = json.Contains("\"VoiceGlitchEnabled\":true") || json.Contains("\"VoiceGlitchEnabled\": true");
+                bool robotEnabled = json.Contains("\"VoiceRobotEnabled\":true") || json.Contains("\"VoiceRobotEnabled\": true");
+                int glitchIntensity = 50, robotIntensity = 50;
+                var glitchMatch = Regex.Match(json, "\"VoiceGlitchIntensity\":(\\d+)");
+                if (glitchMatch.Success) int.TryParse(glitchMatch.Groups[1].Value, out glitchIntensity);
+                var robotMatch = Regex.Match(json, "\"VoiceRobotIntensity\":(\\d+)");
+                if (robotMatch.Success) int.TryParse(robotMatch.Groups[1].Value, out robotIntensity);
+                if (!glitchEnabled && !robotEnabled) return wav;
+                return FilterPcm(wav, glitchEnabled ? glitchIntensity : 0, robotEnabled ? robotIntensity : 0);
+            }
+            catch { return wav; }
+        }
+
+        private static byte[] FilterPcm(byte[] wav, int glitch, int robot)
+        {
+            if (wav.Length < 44) return wav;
+            // WAV header is 44 bytes for standard PCM16
+            int dataStart = 44;
+            if (dataStart >= wav.Length) return wav;
+            byte[] result = new byte[wav.Length];
+            Buffer.BlockCopy(wav, 0, result, 0, dataStart);
+            int sampleCount = (wav.Length - dataStart) / 2;
+            // Glitch: random dropouts and pitch shifts
+            if (glitch > 0)
+            {
+                var rng = new Random();
+                int blockSize = Math.Max(1, 16000 / (100 - glitch + 1)); // More glitch = smaller blocks
+                for (int block = 0; block < sampleCount; block += blockSize)
+                {
+                    bool drop = rng.Next(100) < glitch / 2;
+                    for (int i = block; i < Math.Min(block + blockSize, sampleCount); i++)
+                    {
+                        int idx = dataStart + i * 2;
+                        if (idx + 1 >= result.Length) break;
+                        if (drop)
+                        {
+                            result[idx] = 0; result[idx + 1] = 0; // Silence (glitch dropout)
+                        }
+                        else if (robot > 0)
+                        {
+                            // Robot: bitcrush + downsample
+                            short sample = (short)(result[idx] | (result[idx + 1] << 8));
+                            int crush = Math.Max(1, 16 - robot / 8);
+                            sample = (short)((sample / crush) * crush);
+                            result[idx] = (byte)(sample & 0xFF);
+                            result[idx + 1] = (byte)((sample >> 8) & 0xFF);
+                        }
+                    }
+                }
+            }
+            else if (robot > 0)
+            {
+                // Robot only: bitcrush entire stream
+                int crush = Math.Max(1, 16 - robot / 8);
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    int idx = dataStart + i * 2;
+                    if (idx + 1 >= result.Length) break;
+                    short sample = (short)(result[idx] | (result[idx + 1] << 8));
+                    sample = (short)((sample / crush) * crush);
+                    result[idx] = (byte)(sample & 0xFF);
+                    result[idx + 1] = (byte)((sample >> 8) & 0xFF);
+                }
+            }
+            return result;
         }
 
         internal static void Hush()
