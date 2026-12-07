@@ -631,8 +631,7 @@ namespace CapriDesktop
                 }
                 // Always-on retry: if Listen for Capri is on, nothing bars her, and the decoder isn't running,
                 // keep trying to start it. A transient bar, mic glitch or failed startup must not leave her deaf.
-                if (Now >= nameRetryAt && !nameChoosing && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked) &&
-                    (nameContext == null || SameNameContext(nameContext)))
+                if (Now >= nameRetryAt && !nameChoosing && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked))
                 {
                     StartNameListening();
                 }

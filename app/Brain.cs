@@ -529,6 +529,7 @@ namespace CapriDesktop
             if (id == Bolt) return level == Off || level == High ? null : OnOrOff;
             if (id == Omni) return null;
             if (id.StartsWith("openai/gpt-oss-", StringComparison.Ordinal)) return level == Off ? AlwaysThinks : null;
+            if (id.StartsWith("nvidia/nemotron-3.5-lightning", StringComparison.Ordinal)) return null;
             return NotKnown;
         }
 
