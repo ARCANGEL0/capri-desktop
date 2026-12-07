@@ -460,10 +460,10 @@ namespace CapriDesktop
     // What each provider and model takes for Thinking, from their docs on 8 Nov 2026 (#197).
     internal static class ThinkingLevels
     {
-        internal const int Default = 0, Off = 1, Low = 2, Medium = 3, High = 4;
-        internal static readonly string[] Names = { "Default", "Off", "Low", "Medium", "High" };
-        private static readonly string[] Efforts = { null, "none", "low", "medium", "high" };
-        private static readonly int[] OmniBudgets = { 0, 0, 1024, 4096, 16384 };
+        internal const int Default = 0, Off = 1, Low = 2, Medium = 3, High = 4, XHigh = 5;
+        internal static readonly string[] Names = { "Default", "Off", "Low", "Medium", "High", "XHigh" };
+        private static readonly string[] Efforts = { null, "none", "low", "medium", "high", "xhigh" };
+        private static readonly int[] OmniBudgets = { 0, 0, 1024, 4096, 16384, 65536 };
         private static readonly string[] Reserved = { "model", "messages", "system", "tools", "stream", "stream_options" };
         private const string AlwaysThinks = "always thinks", NoLevels = "no thinking levels", OffAlready = "off by default", LowOrHigh = "Low or High only", OnOrOff = "on or off only", MediumOrHigh = "Medium or High only", NotKnown = "use Extra JSON", Declined = "turned down by this model";
         private const string Super = "nvidia/nemotron-3.5-super-vl-120b-a12b", Bolt = "nvidia/nemotron-3.5-bolt-e4b", Omni = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning";
@@ -485,7 +485,7 @@ namespace CapriDesktop
         // Why a model can't take a level, in a few words for its menu row, or null when it can.
         internal static string Why(string kind, string model, int level, bool code, CloudModel listed = null)
         {
-            if (level <= Default || level > High) return null;
+            if (level <= Default || level > XHigh) return null;
             string closed = Closed(kind, code);
             if (closed != null) return closed;
             string id = (model ?? "").ToLowerInvariant();
@@ -543,7 +543,7 @@ namespace CapriDesktop
             if (takes == null || Array.IndexOf(takes, Efforts[level]) >= 0) return null;
             if (level == Off) return AlwaysThinks;
             List<string> named = new List<string>();
-            for (int other = Low; other <= High; other++) if (Array.IndexOf(takes, Efforts[other]) >= 0) named.Add(Names[other]);
+            for (int other = Low; other <= XHigh; other++) if (Array.IndexOf(takes, Efforts[other]) >= 0) named.Add(Names[other]);
             return named.Count == 0 ? NoLevels : string.Join(" or ", named.ToArray()) + " only";
         }
 
@@ -555,9 +555,9 @@ namespace CapriDesktop
         internal static void Forget() { lock (declined) declined.Clear(); }
 
         // Thinking uses up the reply's room and takes longer, so a higher level gets more of both.
-        internal static int Room(int level, int automatic) { return level == High ? Math.Max(automatic, 8000) : level == Medium ? Math.Max(automatic, 4000) : automatic; }
+        internal static int Room(int level, int automatic) { return level == XHigh ? Math.Max(automatic, 32768) : level == High ? Math.Max(automatic, 8000) : level == Medium ? Math.Max(automatic, 4000) : automatic; }
 
-        internal static int Wait(int level, int automatic) { return level == High ? Math.Max(automatic, 180000) : level == Medium ? Math.Max(automatic, 90000) : automatic; }
+        internal static int Wait(int level, int automatic) { return level == XHigh ? Math.Max(automatic, 360000) : level == High ? Math.Max(automatic, 180000) : level == Medium ? Math.Max(automatic, 90000) : automatic; }
 
         internal static void Apply(OpenAiRequest body, string kind, int level, bool tools)
         {

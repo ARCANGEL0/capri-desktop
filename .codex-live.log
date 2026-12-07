@@ -1,0 +1,9 @@
+Unhandled exception. System.InvalidOperationException: Hyprland session socket location is unavailable.
+   at CapriDesktop.HyprlandIpc..ctor(String runtimeDirectory, String signature) in /home/arcxlo/projects/Capriproject/capri1/cross/HyprlandIpc.cs:line 30
+   at CapriDesktop.HyprlandDesktop.<>c.<.cctor>b__97_0() in /home/arcxlo/projects/Capriproject/capri1/cross/HyprlandDesktop.cs:line 25
+   at System.Lazy`1.ViaFactory(LazyThreadSafetyMode mode)
+   at System.Lazy`1.ExecutionAndPublication(LazyHelper executionAndPublication, Boolean useDefaultConstructor)
+   at System.Lazy`1.CreateValue()
+   at CapriDesktop.HyprlandDesktop.get_Current() in /home/arcxlo/projects/Capriproject/capri1/cross/HyprlandDesktop.cs:line 27
+   at CapriDesktop.NativePassive.Initialize() in /home/arcxlo/projects/Capriproject/capri1/cross/NativePassive.cs:line 47
+   at CapriDesktop.Program.Main(String[] args) in /home/arcxlo/projects/Capriproject/capri1/cross/Program.cs:line 47

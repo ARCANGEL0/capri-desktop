@@ -421,20 +421,15 @@ namespace CapriDesktop
                 // ONE read at the final gate, so the bar check and the lock record can never disagree.
                 bool? gateLock = LockedForNameListening();
                 bool contextChanged = !SameNameContext(captured);
-                if (NameBarredAt(gateLock) || contextChanged)
+                if (NameBarredAt(gateLock))
                 {
                     // A lock seen at this last gate is still an observed lock: persist it before the stop, so the next unlock
                     // can resume her. A real context change is not lock-caused and keeps its own message.
-                    if (!contextChanged && gateLock == true)
+                    if (gateLock == true)
                     {
                         HoldNameListening();
                         StopNameListening("Paused while the screen is locked.");
                         nameLockPaused = true;
-                        return;
-                    }
-                    if (contextChanged)
-                    {
-                        StopNameListening("The listening context changed during startup. Re-enable Listen for Capri.");
                         return;
                     }
                     StopNameListening(NameBarStatus());
@@ -616,7 +611,7 @@ namespace CapriDesktop
             // ONE read per tick: it feeds the observation, the startup probe and the stop branch, so they can never disagree.
             bool? locked = OperatingSystem.IsLinux() ? Pet.LockedForNameListening() : null;
             if (nameStartup && opened && locked != true && !NameBarredAt(locked))
-            { nameStartup = false; StartNameListeningFromHold(); }
+            { nameStartup = false; StartNameListeningFromHold(); if (nameStopped) nameRetry = true; }
             // A held state must keep reading the lock, or an unlock could never be seen.
             if (OperatingSystem.IsLinux() && Saved.ListenCapri) ObserveNameLock(locked);
             if (nameStopped)
@@ -636,7 +631,7 @@ namespace CapriDesktop
                 }
                 // Always-on retry: if Listen for Capri is on, nothing bars her, and the decoder isn't running,
                 // keep trying to start it. A transient bar, mic glitch or failed startup must not leave her deaf.
-                if (nameRetry && Now >= nameRetryAt && !nameChoosing && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked) &&
+                if (Now >= nameRetryAt && !nameChoosing && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked) &&
                     (nameContext == null || SameNameContext(nameContext)))
                 {
                     StartNameListening();

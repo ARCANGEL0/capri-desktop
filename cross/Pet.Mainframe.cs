@@ -412,7 +412,6 @@ namespace CapriDesktop
                 if (model == Saved.PlanModel || Array.IndexOf(frameModels, model) < 0) return;
                 Saved.PlanModel = model; SelectPlan(); Save(); NotifySettings(); return;
             }
-            if (MainframeTier > 0 && Brain.Remote == null) return;
             if (Brain.Remote != null) PickCloud(model.Trim());
             else if (Brain.Server != null) PickServerModel(model.Trim());
             else PickBrain(model.Trim());

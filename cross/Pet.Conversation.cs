@@ -74,12 +74,13 @@ namespace CapriDesktop
             {
                 if (!hiddenForCall)
                 {
-                    if (!teleporting && IsVisible)
+                    if (!teleporting)
                     {
                         teleporting = true;
                         teleportAt = Now;
                         callArea = Area;
-                        GlitchOut(() => { teleporting = false; hiddenForCall = true; Hide(); });
+                        if (IsVisible) Hide();
+                        GlitchOut(() => { teleporting = false; hiddenForCall = true; });
                         return;
                     }
                     if (teleporting && Now - teleportAt < 2) return;
