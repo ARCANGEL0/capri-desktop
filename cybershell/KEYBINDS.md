@@ -1,15 +1,23 @@
-# Keybinds Capri can trigger
+# Shell actions she can run
 
-| Name | Chord | What it does |
-|---|---|---|
-| `terminal` | `SUPER, RETURN` | Open terminal |
-| `launcher` | `SUPER, SPACE` | Open app launcher |
-| `file_manager` | `SUPER, E` | Open file manager |
-| `radio` | `SUPER SHIFT, O` | Toggle radio player (AGS) |
-| `screenshot` | `SUPER SHIFT, S` | Screenshot picker |
-| `lock` | `SUPER SHIFT, L` | Lock screen |
-| `kill` | `SUPER SHIFT, Q` | Kill focused window |
+`shell` takes an id from `CD.actions` in `config/keybinds.lua` or a plain name:
 
-Capri fires any of these with `desktop.run_keybind` using the name, or sends a raw chord with `desktop.send_key`.
+| Name | Id |
+|---|---|
+| radio, music, player | `hud.player` |
+| volume | `hud.vol` |
+| brightness | `hud.brt` |
+| wifi, network | `hud.wifi` |
+| bluetooth | `hud.bt` |
+| power | `hud.pwr` |
+| battery | `hud.bat` |
+| system | `hud.sys` |
+| notifications | `hud.notif` |
+| updates | `hud.aur` |
+| weather | `hud.forecast` |
+| clock, markets | `hud.clock`, `hud.markets` |
+| keybinds, settings, terminal theme | `hud.keys`, `hud.settings`, `hud.termtheme` |
+| hud | `hud.toggle` |
+| screenshot, record, terminal, overkill, lock | `tool.shot`, `tool.rec`, `tool.term`, `tool.kill`, `tool.lock` |
 
-To add more: edit `cybershell/utils/desktop.py` `run_keybind` and `list_keybinds`, and add the chord here.
+New actions added to `CD.actions` show up in `shell_actions` without changing the mod.

@@ -1,10 +1,20 @@
 {
   "name": "cybershell",
-  "version": "1.0.0",
-  "description": "Full control of your cyberarch Hyprland shell: windows, workspaces, keybinds, system, files, vision, agent sessions, and window possession.",
-  "author": { "name": "arcxlo" },
+  "version": "1.1.0",
+  "description": "Full control of the Cyberarch Hyprland desktop: windows, workspaces, shell widgets, keys and typing, coding-agent sessions, system, packages, logs, files, screenshots and window possession.",
+  "author": {
+    "name": "arcxlo"
+  },
   "capri": {
-    "permissions": ["apps", "files", "network", "accounts"],
-    "ask": ["system.run_command", "system.pkg_install", "files.delete_file", "husk.inject_prompt", "possession.possess"]
+    "permissions": [
+      "apps",
+      "files",
+      "network",
+      "accounts"
+    ],
+    "ask": [
+      "packages",
+      "trash"
+    ]
   }
 }

@@ -106,6 +106,7 @@ namespace CapriDesktop
             view.Caption = Listening || Talk.Thinks ? null : Talk.Reply == null ? null : Talk.Shown;
             view.Elapsed = TimeSpan.FromSeconds(Math.Max(0, Now - conversationStarted));
             holoCall.Canvas.Advance(Now);
+            if (IsVisible) Hide();
         }
 
         private void CloseHoloCall()

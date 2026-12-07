@@ -45,6 +45,8 @@ namespace CapriDesktop
             Dictionary<string, object> payload;
             if (command == "state") payload = HuskJson.Map("kind", "state");
             else if (command == "say" && args.Length >= 3) payload = HuskJson.Map("kind", "say", "text", args[2], "source", "user");
+            else if (command == "hear" && args.Length >= 3) payload = HuskJson.Map("kind", "hear", "text", args[2]);
+            else if (command == "reply") payload = HuskJson.Map("kind", "reply");
             else if (command == "quiet" && args.Length >= 3) payload = HuskJson.Map("kind", "quiet", "on", args[2] == "on" || args[2] == "true");
             else if (command == "react" && args.Length >= 3) payload = HuskJson.Map("kind", "react", "name", args[2]);
             else if (command == "guard" && args.Length >= 4) payload = HuskJson.Map("kind", "guard", "name", args[2], "on", args[3] == "on" || args[3] == "true");

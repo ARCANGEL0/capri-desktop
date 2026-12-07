@@ -1026,6 +1026,19 @@ namespace CapriDesktop
             VoiceFx.Robot = Math.Max(0, Math.Min(100, Saved.Robot));
             VoiceFx.Glitch = Math.Max(0, Math.Min(100, Saved.Glitch));
             VoiceFx.Layers = LayersOf(Saved);
+            Brain.OwnSteps = Program.Smoke == null;
+            if (Program.Smoke == null) Brain.Running = delegate
+            {
+                Cloud remote = Brain.Remote;
+                string model = remote != null ? remote.Model : Brain.Model;
+                if (Saved.NoAi || string.IsNullOrEmpty(model)) return "";
+                string desk = !Plugins.IsOn("cybershell") ? "" :
+                    "\nYou are the agent of this Cyberarch desktop, not a chatbot. When they ask for anything on the computer, do it yourself with the mod tool's cybershell tools, several calls in a row if needed, and check the result instead of explaining how. " +
+                    "Music player or radio means cybershell_shell with action radio, never Spotify or a website. Volume, wifi, bluetooth, notifications, screenshot, record, lock and the other shell widgets go through cybershell_shell too. " +
+                    "Windows and workspaces: cybershell_windows, cybershell_focus, cybershell_go_workspace, cybershell_move_window, cybershell_close. Coding agents like Claude, Codex, OpenCode, Cline, Ghost and dsh: cybershell_sessions, then cybershell_send_to_session. " +
+                    "Possess a window with cybershell_possess before you type into it. Commands, services, logs, packages and files: cybershell_run, cybershell_service, cybershell_journal, cybershell_packages and the file tools.";
+                return "\nRight now your brain is the model " + model + (remote != null ? " from " + remote.Company : " on this computer") + ". If they ask which model you are, say exactly that. Anything earlier in this chat about another model was from before a switch." + desk;
+            };
             if (Program.Smoke == null) Sfx.Out = Limbs.Sound;
             if (Program.Smoke == null)
             {
@@ -9013,7 +9026,11 @@ namespace CapriDesktop
                 else Dispatcher.UIThread.Post(delegate { ShowHusk(act); });
             };
             // What the coding assistants did stays out of her brain once Code/Husk Mode is off.
-            Brain.HuskFacts = delegate { return "\n" + HuskHelp + (husk.Mode != 0 ? husk.Context() : ""); };
+            Brain.HuskFacts = delegate
+            {
+                string help = Plugins.IsOn("cybershell") ? HuskHelp.Replace("She never approves or controls the coding assistant.", "She can read and drive coding sessions herself with cybershell_sessions and cybershell_send_to_session.") : HuskHelp;
+                return "\n" + help + (husk.Mode != 0 ? husk.Context() : "");
+            };
         }
 
         internal void SetHusk(int mode) { SetHusk(mode, false); }

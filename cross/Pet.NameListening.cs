@@ -244,7 +244,7 @@ namespace CapriDesktop
                 // agreed to, so it clears the hold and never records resumability, whether she listens or is already paused.
                 if (nameContext != null && !SameNameContext(nameContext))
                 {
-                    if (!nameStopped) StopNameListening("Name listening stopped after a state change. Turn Listen for Capri off and on to resume.");
+                    if (!nameStopped) StopNameListening("Restarting name listening after a settings change.");
                     return;
                 }
                 // R1: every observed lock persists immediately, so a later unlock always has a hold to use. Only a lock that
@@ -573,7 +573,7 @@ namespace CapriDesktop
                 {
                     if (ticket != nameEpoch || nameStopped || !Saved.ListenCapri) return;
                     if (!current || !SameNameContext(captured))
-                    { StopNameListening("The account, model or microphone changed. Re-enable Listen for Capri."); return; }
+                    { StopNameListening("Restarting name listening after a settings change."); return; }
                     // An ordinary new Hear cancels the provider generation too. Drop
                     // that stale queued line without ending the valid name window.
                     if (providerGeneration != (captured.Provider?.Generation ?? 0)) return;
@@ -616,12 +616,6 @@ namespace CapriDesktop
             if (OperatingSystem.IsLinux() && Saved.ListenCapri) ObserveNameLock(locked);
             if (nameStopped)
             {
-                if (nameBarPaused && nameContext != null && !SameNameContext(nameContext))
-                {
-                    nameBarPaused = false;
-                    SetNameStatus("The listening context changed. Turn Listen for Capri off and on to resume.");
-                    return;
-                }
                 if (nameBarPaused && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked) &&
                     (nameContext == null || SameNameContext(nameContext)))
                 {
@@ -633,6 +627,7 @@ namespace CapriDesktop
                 // keep trying to start it. A transient bar, mic glitch or failed startup must not leave her deaf.
                 if (Now >= nameRetryAt && !nameChoosing && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked))
                 {
+                    nameRetryAt = Now + 3;
                     StartNameListening();
                 }
                 return;
@@ -651,7 +646,7 @@ namespace CapriDesktop
                 }
                 if (contextChanged)
                 {
-                    StopNameListening("Name listening stopped after a state change. Turn Listen for Capri off and on to resume.");
+                    StopNameListening("Restarting name listening after a settings change.");
                     return;
                 }
                 StopNameListening(NameBarStatus());
@@ -686,7 +681,7 @@ namespace CapriDesktop
                 {
                     nameChecking = false;
                     if (ticket == nameEpoch && !nameStopped && (!current || !SameNameContext(captured)))
-                        StopNameListening("The account changed. Turn Listen for Capri off and on to resume.");
+                        StopNameListening("Restarting name listening after a settings change.");
                 });
             });
         }

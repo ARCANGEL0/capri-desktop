@@ -520,7 +520,7 @@ namespace CapriDesktop
             if (id.StartsWith("kimi-k3", StringComparison.Ordinal)) return level == Off ? AlwaysThinks : level == Medium ? LowOrHigh : null;
             if (id.StartsWith("kimi-k2.7-code", StringComparison.Ordinal)) return AlwaysThinks;
             if (id.StartsWith("kimi-k2.6", StringComparison.Ordinal)) return level == Off || level == High ? null : OnOrOff;
-            return NotKnown;
+            return null;
         }
 
         private static string NvidiaWhy(string id, int level)
@@ -529,8 +529,7 @@ namespace CapriDesktop
             if (id == Bolt) return level == Off || level == High ? null : OnOrOff;
             if (id == Omni) return null;
             if (id.StartsWith("openai/gpt-oss-", StringComparison.Ordinal)) return level == Off ? AlwaysThinks : null;
-            if (id.StartsWith("nvidia/nemotron-3.5-lightning", StringComparison.Ordinal)) return null;
-            return NotKnown;
+            return null;
         }
 
         // OpenRouter says what each model takes in its model list. A model not listed yet can take any level, since OpenRouter
@@ -578,7 +577,7 @@ namespace CapriDesktop
         internal static void Apply(ClaudeRequest body, int level)
         {
             if (level == Off) body.Thinking = new ClaudeThinking();
-            else body.Output = new ClaudeOutput { Effort = Efforts[level] };
+            else body.Output = new ClaudeOutput { Effort = level == XHigh ? "max" : Efforts[level] };
         }
 
         internal static void Apply(CompletionRequest body, string model, int level)
@@ -876,9 +875,11 @@ namespace CapriDesktop
                 CompanionInfo pack = CompanionPack.Active;
                 if (pack != null) return CompanionPack.PersonaOf(pack);
                 string yours = Personality;
-                return yours == DefaultPersonality ? DefaultPersonality + "\n" + Safety + "\n" + Machinery : yours + "\n" + Holds + "\n" + Safety + "\n" + Machinery;
+                return (yours == DefaultPersonality ? DefaultPersonality + "\n" + Safety + "\n" + Machinery : yours + "\n" + Holds + "\n" + Safety + "\n" + Machinery) + Running();
             }
         }
+
+        internal static Func<string> Running = delegate { return ""; };
 
         internal const string PersonalityName = "personality.md";
         internal static string PersonalityPath;
@@ -3968,7 +3969,7 @@ namespace CapriDesktop
 
         private static int Usable(ThinkingPick pick, string kind, string model)
         {
-            return pick == null || LevelWhy(kind, model, pick.Level, false) != null ? ThinkingLevels.Default : Math.Max(ThinkingLevels.Default, Math.Min(ThinkingLevels.High, pick.Level));
+            return pick == null || LevelWhy(kind, model, pick.Level, false) != null ? ThinkingLevels.Default : Math.Max(ThinkingLevels.Default, Math.Min(ThinkingLevels.XHigh, pick.Level));
         }
 
         private static string LevelWhy(string kind, string model, int level, bool code) { return ThinkingLevels.Why(kind, model, level, code, kind == "openrouter" ? Listed(kind, model) : null); }
@@ -4002,7 +4003,7 @@ namespace CapriDesktop
 
         internal bool SetThinking(int level)
         {
-            if (!ThinkingOpen || level < ThinkingLevels.Default || level > ThinkingLevels.High || ThinkingWhy(level) != null) return false;
+            if (!ThinkingOpen || level < ThinkingLevels.Default || level > ThinkingLevels.XHigh || ThinkingWhy(level) != null) return false;
             KeepPick(level, ThinkingExtra);
             return true;
         }

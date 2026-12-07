@@ -128,7 +128,8 @@ namespace CapriDesktop
                     using (Stream part = entry.Open()) part.CopyTo(copy);
                     copy.Position = 0;
                     Bitmap frame = Bitmap.DecodeToWidth(copy, 560, BitmapInterpolationMode.MediumQuality);
-                    Dispatcher.UIThread.Post(() => { if (introDone) frame.Dispose(); else frames[i - IntroFirst] = frame; });
+                    int at = i - IntroFirst;
+                    Dispatcher.UIThread.Post(() => { if (introDone) frame.Dispose(); else frames[at] = frame; });
                 }
             });
         }

@@ -1,36 +1,28 @@
-import subprocess, os, base64, tempfile, json
-from mcp import tool, serve
+import os, subprocess, time
+from mcp import tool
+import hypr
 
-def capture(target=None):
-    out = tempfile.mktemp(suffix=".png")
-    try:
-        if target:
-            r = subprocess.run(["hyprshot", "--output", out, "--manner", "window", "--target", target], capture_output=True, text=True, timeout=30)
-        else:
-            r = subprocess.run(["grim", "-t", "png", out], capture_output=True, text=True, timeout=30)
-        if r.returncode != 0:
-            return {"error": (r.stderr or r.stdout or "capture failed").strip()}
-        with open(out, "rb") as f:
-            data = f.read()
-        return {"png": base64.b64encode(data).decode(), "size": len(data), "format": "png"}
-    finally:
-        try: os.remove(out)
-        except OSError: pass
+SHOTS = os.path.expanduser("~/Pictures/Capri")
 
-@tool("vision.screenshot", "Capture a screenshot of the whole screen or a window", {"type": "object", "properties": {"window": {"type": "string", "description": "Window address or title to capture; omitted captures whole screen"}}, "required": []})
+
+@tool("screenshot", "Save a screenshot of the whole screen, one window (address, class or title) or a region \"x,y wxh\". Returns the PNG path.",
+      {"type": "object", "properties": {"window": {"type": "string"}, "region": {"type": "string"}}})
 def screenshot(args):
-    return capture(args.get("window"))
+    os.makedirs(SHOTS, exist_ok=True)
+    out = os.path.join(SHOTS, time.strftime("capri-%Y%m%d-%H%M%S.png"))
+    argv = ["grim"]
+    if args.get("window"):
+        w = hypr.find_window(args["window"])
+        argv += ["-g", "%d,%d %dx%d" % (w["at"][0], w["at"][1], w["size"][0], w["size"][1])]
+    elif args.get("region"):
+        argv += ["-g", args["region"]]
+    r = subprocess.run(argv + [out], capture_output=True, text=True, timeout=20)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or "grim failed")
+    return out
 
-@tool("vision.read_screen", "Capture the screen so her vision brain can read it", {"type": "object", "properties": {"window": {"type": "string"}}})
-def read_screen(args):
-    return capture(args.get("window"))
 
-@tool("vision.describe_window", "Capture and describe what's in a window", {"type": "object", "properties": {"window": {"type": "string", "description": "Window address or title"}}, "required": ["window"]})
-def describe_window(args):
-    result = capture(args["window"])
-    if "error" in result:
-        return result
-    return {"captured": True, "size": result["size"], "note": "The screen capture is ready for her vision brain to read. Use the image data to describe what's on screen."}
-
-if __name__ == "__main__":
-    serve()
+@tool("record", "Start or stop recording the screen with the Cyberarch recorder.",
+      {"type": "object", "properties": {"action": {"type": "string", "enum": ["toggle"]}}})
+def record(args):
+    return hypr.spawn(os.path.join(hypr.THEME, "scripts", "screenrecord"))

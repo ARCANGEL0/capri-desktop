@@ -1121,6 +1121,12 @@ namespace CapriDesktop
                 if (!syncing && pet.MainframeBrainProviderId == selectedId && i >= 0 && i < cloudModelChoices.Length)
                     pet.MainframePickListedModel(cloudModelChoices[i]);
             };
+            var cloudEffortLabel = Put(Page, new NeonCaption { Text = "Effort", Ink = MainframeTheme.Rose }, 396, 344, 72, 18);
+            var cloudEffortPicker = Put(Page, new NeonPicker { Ellipsis = true }, 476, 340, 256, 28, "Effort"); Rows["Effort"] = cloudEffortPicker;
+            cloudEffortPicker.Changed += i =>
+            {
+                if (!syncing && pet.MainframeBrainProviderId == selectedId && i >= 0 && i < ThinkingLevels.Names.Length) pet.SetThinking(i);
+            };
 
             var localUse = Button("Use Local", 396, 154, 164, 28, () => pet.SelectLocalBrain()); localUse.Accent = MainframeTheme.Cyan;
             var localSetup = Button("Set up her brain", 568, 154, 164, 28, () => { if (pet.MainframeBrainProviderId != "local") pet.SelectLocalBrain(); pet.PullBrain(); }); localSetup.Accent = MainframeTheme.Cyan;
@@ -1313,7 +1319,7 @@ namespace CapriDesktop
                 return totalHeight;
             };
 
-            Control[] cloudControls = { modeFree, modePaid, cloudKeyLabel, cloudKeyBox, cloudConnect, cloudForget, cloudGetKey, cloudModelLabel, cloudModelPicker, cloudRefresh };
+            Control[] cloudControls = { modeFree, modePaid, cloudKeyLabel, cloudKeyBox, cloudConnect, cloudForget, cloudGetKey, cloudModelLabel, cloudModelPicker, cloudRefresh, cloudEffortLabel, cloudEffortPicker };
             Control[] localControls = { localUse, localSetup, localModelLabel, localModelPicker, localRefresh };
             Control[] planControls = { planUse, planStop, planModelLabel, planModelPicker };
             Control[] customControls = { customNameLabel, customNameBox, customAddrLabel, customAddrBox, customKeyLabel, customKeyBox, customHint, customAdd, customSave, customConnect, customForget, customModelLabel, customModelPicker, customRefresh };
@@ -1396,6 +1402,8 @@ namespace CapriDesktop
                     Canvas.SetTop(cloudModelLabel, keyY + 94);
                     Canvas.SetTop(cloudModelPicker, keyY + 114);
                     Canvas.SetTop(cloudRefresh, keyY + 114);
+                    Canvas.SetTop(cloudEffortLabel, keyY + 154);
+                    Canvas.SetTop(cloudEffortPicker, keyY + 150);
 
                     cloudKeyBox.Cue = savedKey != null ? "Key saved, ends " + Voice.Tail(savedKey) : "Paste your " + spec.Label + " key";
                     bool hasTyped = !string.IsNullOrWhiteSpace(cloudKeyBox.Box.Text);
@@ -1417,6 +1425,27 @@ namespace CapriDesktop
                     {
                         cloudModelPicker.Selected = -1;
                         cloudModelPicker.Text = Pet.ProviderModel(pet.Saved, selectedId, tier) ?? "Not connected";
+                    }
+                    if (isProviderActive && pet.Brain.ThinkingOpen)
+                    {
+                        string[] efforts = new string[ThinkingLevels.Names.Length];
+                        bool[] greyed = new bool[efforts.Length];
+                        for (int i = 0; i < efforts.Length; i++)
+                        {
+                            string why = pet.Brain.ThinkingWhy(i);
+                            efforts[i] = why == null ? ThinkingLevels.Names[i] : ThinkingLevels.Names[i] + " · " + why;
+                            greyed[i] = why != null;
+                        }
+                        cloudEffortPicker.Options(efforts);
+                        cloudEffortPicker.Greyed = greyed;
+                        cloudEffortPicker.IsEnabled = true;
+                        cloudEffortPicker.Selected = pet.Brain.ThinkingLevel;
+                    }
+                    else
+                    {
+                        cloudEffortPicker.Options(Array.Empty<string>());
+                        cloudEffortPicker.IsEnabled = false;
+                        cloudEffortPicker.Text = isProviderActive ? "This model has no effort setting" : "Connect to set effort";
                     }
                     if (isProviderActive || pet.MainframeConnecting || !string.IsNullOrEmpty(pet.MainframeProblem))
                         say(pet.MainframeConnecting ? "Checking the key..." : pet.MainframeProblem ?? pet.MainframeBrainNote);

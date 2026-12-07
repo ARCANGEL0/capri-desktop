@@ -8,11 +8,11 @@ def _load():
     if _loaded:
         return
     _loaded = True
-    for name in ("desktop", "system", "vision", "files", "husk_bridge", "possession"):
+    for name in ("desktop", "sessions", "system", "vision", "files", "possession"):
         try:
             __import__(name)
-        except ImportError:
-            pass
+        except Exception as error:
+            sys.stderr.write("cybershell: " + name + " failed to load: " + str(error) + "\n")
 
 def tool(name, description, schema=None):
     def decorator(fn):
@@ -42,7 +42,7 @@ def handle(req):
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "Unknown tool: " + name}}
         try:
             result = TOOLS[name]["fn"](args)
-            text = result if isinstance(result, str) else json.dumps(result, indent=2, default=str)
+            text = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)
             return {"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": text}], "isError": False}}
         except Exception as e:
             return {"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": str(e)}], "isError": True}}

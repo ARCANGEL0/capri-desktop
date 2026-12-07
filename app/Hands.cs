@@ -2208,6 +2208,18 @@ namespace CapriDesktop
             return deed;
         }
 
+        private static readonly Regex ShellWidgets = new Regex(@"^(?:my |the |cyberarch |cyber ?deck )?(radio|music|music player|radio player|player|volume|brightness|wifi|networks?|bluetooth|power menu|battery|notifications|weather|forecast|clock|markets|keybinds|theme settings|terminal theme|hud|screen ?recorder|screen record|overkill)(?: widget| menu| panel)?$", RegexOptions.IgnoreCase);
+
+        private static string ShellWidget(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || !Plugins.IsOn("cybershell") || !Plugins.Owns("cybershell_shell")) return null;
+            Match hit = ShellWidgets.Match(name.Trim());
+            if (!hit.Success) return null;
+            string widget = hit.Groups[1].Value.ToLowerInvariant();
+            return widget.Contains("music") || widget.Contains("radio") || widget == "player" ? "radio" : widget.StartsWith("network") ? "wifi" :
+                widget == "power menu" ? "power" : widget == "forecast" ? "weather" : widget.StartsWith("screen") ? "record" : widget;
+        }
+
         private static string Execute(string tool, ToolArguments args)
         {
             if (tool == "open_website") WebsiteArgs(args);
@@ -2231,6 +2243,13 @@ namespace CapriDesktop
                     Func<string, string> make = MakeTool;
                     if (!Valid(tool, args)) return "Couldn't make a tool: pass the whole tool as JSON in text.";
                     return make == null ? "Making tools isn't set up here." : make(args.Text);
+                }
+                string shellWidget = tool == "open_app" ? ShellWidget(args.Name) : tool == "play_music" && string.IsNullOrWhiteSpace(args.Song) && string.IsNullOrWhiteSpace(args.App) ? ShellWidget("radio") : null;
+                if (shellWidget != null)
+                {
+                    string ran = Plugins.Run("cybershell_shell", "{\"action\":" + Voice.Quote(shellWidget) + "}");
+                    Match done = Regex.Match(ran, @"<plugin_result>\s*(.*?) done\s*</plugin_result>", RegexOptions.Singleline);
+                    return done.Success ? "Opened the " + done.Groups[1].Value.Trim().ToLowerInvariant() + "." : ran;
                 }
                 if (tool == "open_app") return OpenApp(args.Name, args.Current);
                 if (tool == "open_website") AimBrowser(args, args.Asked);

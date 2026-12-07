@@ -385,15 +385,38 @@ namespace CapriDesktop
 
         internal const string CatalogName = "plugin_tools";
 
+        internal const int DirectTools = 40;
+
+        internal static bool IsOn(string id)
+        {
+            lock (gate) return loaded.Exists(one => one.On && one.Id == id);
+        }
+
         internal static string[][] CatalogOffer()
         {
             List<string> summaries = new List<string>();
+            List<string[]> direct = new List<string[]>();
             lock (gate)
                 foreach (PluginInfo plugin in loaded)
-                    if (plugin.On) summaries.Add(plugin.Id + " (" + Line(plugin.Name, 60) + ")");
-            return summaries.Count == 0 ? new string[0][] : new[] { new[] { CatalogName,
+                {
+                    if (!plugin.On) continue;
+                    List<PluginTool> found;
+                    if (tools.TryGetValue(plugin.Id, out found) && found.Count > 0 && found.Count <= DirectTools)
+                    {
+                        foreach (PluginTool tool in found)
+                            if (GrantOf(plugin.Id, tool.Permission) != Off)
+                            {
+                                PluginInfo owner; PluginTool resolved;
+                                string name = Find(tool.Alias, out owner, out resolved) && resolved == tool ? tool.Alias : tool.Exposed;
+                                direct.Add(new[] { name, tool.Description, "JSON " + (tool.Takes ?? "{}") });
+                            }
+                    }
+                    else summaries.Add(plugin.Id + " (" + Line(plugin.Name, 60) + ")");
+                }
+            if (summaries.Count > 0) direct.Add(new[] { CatalogName,
                 "Discover plug-in tools before calling them with mod. Available plug-ins: " + string.Join(", ", summaries.ToArray()),
-                "JSON with optional plugin (exact id), query (name or description), offset (default 0). Returns up to 4 exact callable names and input schemas, with nextOffset; call mod with that name and JSON arguments in text. Discovery runs no server tools." } };
+                "JSON with optional plugin (exact id), query (name or description), offset (default 0). Returns up to 4 exact callable names and input schemas, with nextOffset; call mod with that name and JSON arguments in text. Discovery runs no server tools." });
+            return direct.ToArray();
         }
 
         internal static string Catalog(string text)

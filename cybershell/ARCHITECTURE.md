@@ -1,76 +1,43 @@
 # Cybershell architecture
 
-## How it fits into Capri
+Cybershell turns Capri into the agent of a Cyberarch Hyprland desktop. It has two halves.
 
-Capri loads the Cybershell addon as a `.capri-plugin`. No core Capri code is modified. Upstream merges stay safe.
+## The mod
 
-```
-Capri (unchanged core)
-  └── .capri-plugin loader
-        └── cybershell-mod/
-              ├── .mcp.json          ← registers MCP stdio servers
-              ├── .claude-plugin/
-              │     └── plugin.json  ← permissions, ask list
-              └── skills/
-                    └── cybershell/
-                          └── SKILL.md
-```
-
-## MCP tree
-
-Each MCP server is a Python 3 stdio process speaking line-delimited JSON-RPC 2.0:
-
-| Server | File | Tools |
-|---|---|---|
-| `desktop` | `utils/desktop.py` | list/focus/close/move windows, workspaces, keybinds, exec |
-| `system` | `utils/system.py` | systemctl, pacman/yay, logs, disk, memory, processes, network |
-| `vision` | `utils/vision.py` | screenshot, read_screen, describe_window |
-| `files` | `utils/files.py` | read, write, delete, list, search |
-| `husk` | `utils/husk_bridge.py` | list/inject/status/finish agent sessions |
-| `possession` | `utils/possession.py` | glitch, flash, focus effects |
-
-## ACP bridge
-
-Husk hooks forward agent session events (Claude, Codex, Ghost, Opencode) into Capri. The bridge adds reverse direction:
+`cybershell-mod/` packs into `cybershell.capri-plugin`. Capri unpacks it to `~/.config/Capri/plugins/cybershell/` once its hash is in `~/.config/Capri/mods/approved.txt`, and runs one MCP stdio server:
 
 ```
-Agent harness (Claude/Codex/Ghost/Opencode)
-  → husk hook event → husk-listener.json (state)
-  ← inject_prompt / finish_session ← Capri via MCP
+cybershell-mod/
+  .claude-plugin/plugin.json   permissions; packages and trash ask first
+  .mcp.json                    python3 utils/cybershell_server.py
+  skills/cybershell/SKILL.md
+  utils/
+    mcp.py          line-delimited JSON-RPC 2.0, tool registry
+    hypr.py         Hyprland socket, Lua dispatchers, AGS socket, clipboard
+    desktop.py      windows, workspaces, shell widgets, keys, typing
+    sessions.py     coding-agent sessions in terminals, prompt injection
+    system.py       commands, services, journal, packages, system info
+    files.py        read, write, edit, list, find, trash
+    vision.py       screenshots, screen recording
+    possession.py   glitch a window and take focus
 ```
 
-`husk.inject_prompt` writes to a per-session inbox the harness reads, or to a live socket when `HUSK_SOCKET` is set.
+Each tool reaches her brain as `cybershell_<tool>` through Capri's `mod` tool.
 
-## Security gates
+## Hyprland
 
-Read-only tools run without asking. These go through Capri's approval step:
+This Hyprland runs the Lua config, so dispatches are Lua calls over the socket: `dispatch hl.dsp.focus({window = "address:0x…"})`. The old string form (`dispatch focuswindow …`) fails. A reply other than `ok` is an error.
 
-- `system.run_command` with `root: true`
-- `system.pkg_install`
-- `files.delete_file`
-- `husk.inject_prompt`
-- `possession.possess`
+Shell widgets come from `CD.actions` in `config/keybinds.lua`: `sock(...)` actions are written to `$XDG_RUNTIME_DIR/astal/cyberpunk.sock`, `app(...)` actions run the theme script.
 
-Configured in `plugin.json` `capri.ask`.
+## Sessions
 
-## Provider + effort
+`sessions` walks each window's process tree for claude, codex, opencode, cline, ghost, dsh and friends, and reads their folder from `/proc`. `send_to_session` copies the prompt, focuses the window, pastes, presses Return, then gives focus and the clipboard back. Wayland only hands the clipboard to the focused window, so the focus hop is required.
 
-`cybershell/providers.json` holds per-model reasoning effort overrides and custom OpenAI-compatible endpoints:
+## Capri changes
 
-```json
-{
-  "providers": [
-    {
-      "kind": "openai-compatible",
-      "name": "Custom endpoint",
-      "base_url": "http://127.0.0.1:11434",
-      "models": [
-        { "id": "capri", "effort": "low" }
-      ]
-    }
-  ]
-}
-```
-
-The addon reads this file and applies effort via Capri's existing settings mechanism — no core change needed, so upstream merges stay safe. Effort levels: `low`, `medium`, `high`, `xhigh` (applied only when the model supports it).
-
+- Linux builds now let her brain work jobs out with every tool (`Brain.OwnSteps`).
+- Small plug-ins list their tools by name instead of behind a discovery step.
+- Her prompt says which model she runs on, and that she drives this desktop through Cybershell.
+- "Open the music player" and the other shell widget names go to `cybershell_shell`.
+- Reasoning effort Default/Off/Low/Medium/High/XHigh, set per model in Change her brain.

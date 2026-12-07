@@ -65,6 +65,16 @@ namespace CapriDesktop
                 Dispatcher.UIThread.Post(delegate { SayCompanion(text, source); });
                 return HuskJson.Map("ok", true);
             }
+            if (kind == "hear")
+            {
+                string text = HuskJson.Text(request, "text").Trim();
+                if (text.Length == 0 || text.Length > 4000) return HuskJson.Map("ok", false, "error", "bad_text");
+                Dispatcher.UIThread.Post(delegate { if (Program.Smoke == null) StartConversation(); Hear(text, true); });
+                return HuskJson.Map("ok", true);
+            }
+            if (kind == "reply")
+                return Dispatcher.UIThread.Invoke(() => HuskJson.Map("ok", true, "thinking", Talk != null && Talk.Thinks,
+                    "done", Talk == null || Talk.Done, "text", Talk == null || Talk.Reply == null ? "" : Talk.Shown ?? ""));
             if (kind == "react")
             {
                 string name = HuskJson.Text(request, "name");
@@ -114,7 +124,7 @@ namespace CapriDesktop
             List<object> guards = new List<object>();
             foreach (string guard in companionGuards) guards.Add(guard);
             List<object> capabilities = new List<object>();
-            foreach (string capability in new[] { "state", "say", "react", "quiet", "guard", "ambient", "show" }) capabilities.Add(capability);
+            foreach (string capability in new[] { "state", "say", "hear", "reply", "react", "quiet", "guard", "ambient", "show" }) capabilities.Add(capability);
             return HuskJson.Map(
                 "ok", true,
                 "version", 1,
