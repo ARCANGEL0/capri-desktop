@@ -1484,6 +1484,7 @@ namespace CapriDesktop
         {
             Arrivals++;
             Play(arrive);
+            ArriveFx();
             dropAfter = true;
             if (!quiet) Sfx.Play(Cue.Arrive);
         }
@@ -5275,7 +5276,7 @@ namespace CapriDesktop
             dropAfter = false;
             Play(seat != null ? perchLeave : leave);
             Sfx.Play(hop ? Cue.Hop : Cue.Leave);
-            outro = then;
+            outro = GlitchFx(then);
             outroAt = clipStart + (clip.Count + 1) / clip.Fps;
         }
 
@@ -9111,8 +9112,8 @@ namespace CapriDesktop
             if (!Hushed && !away && (attention || act.Kind == "failure" || act.Kind == "error")) Sfx.Play(Cue.Bonk);
             else if (!Hushed && !away && act.Kind == "done") Sfx.Play(Cue.Click);
             if (string.IsNullOrWhiteSpace(act.Line)) return;
-            if (!Talk.Quiet && HuskSaid == null)
             RememberHusk(act);
+            if (!Talk.Quiet && HuskSaid == null)
             {
                 if (act.Kind != "caption") { while (huskLines.Count >= 32) huskLines.Dequeue(); huskLines.Enqueue(act); }
                 return;

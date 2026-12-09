@@ -8,7 +8,7 @@ using Avalonia.Threading;
 
 namespace CapriDesktop
 {
-    internal sealed class Possession : Window
+    internal sealed partial class Possession : Window
     {
         private readonly PixelRect room;
         private readonly double scale;
@@ -65,7 +65,7 @@ namespace CapriDesktop
         private void Step()
         {
             if (finished) return;
-            if (clock.ElapsedMilliseconds < 2000)
+            if (clock.ElapsedMilliseconds < Life)
             {
                 if (Content is Control control) control.InvalidateVisual();
                 return;
@@ -203,7 +203,7 @@ namespace CapriDesktop
 
             public override void Render(DrawingContext context)
             {
-                owner.PaintFrame(context);
+                owner.PaintRed(context);
             }
         }
 

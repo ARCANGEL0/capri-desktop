@@ -8,7 +8,7 @@ using Avalonia.Threading;
 
 namespace CapriDesktop
 {
-    internal sealed class LightningTrail : Window
+    internal sealed partial class LightningTrail : Window
     {
         private readonly PixelRect room;
         private readonly double scale;
@@ -147,7 +147,7 @@ namespace CapriDesktop
 
             public override void Render(DrawingContext context)
             {
-                owner.PaintFrame(context);
+                owner.PaintSpark(context);
             }
         }
     }
