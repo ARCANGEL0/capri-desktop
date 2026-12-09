@@ -858,7 +858,7 @@ namespace CapriDesktop
             screens.AccessibleName = "Screens to watch: All screens";
             caughtUp = Switch("Remember what she sees", c, 260, delegate { if (!syncing) capri.ToggleCaughtUp(); });
             caughtUp.AccessibleName = "Remember what she sees. What she saw on your screen stays in her memory for three hours even when she said nothing about it, which uses a little more of your API";
-            gap = Setting("Every", GapNames, c, 288, "Watch my screen: time between glances. Off stops her commenting now and then about the desktop. Game comments have their own Comments setting under GAMES");
+            gap = Setting("Every", GapNames, c, 288, "Time between desktop glances. Off also stops background looks at your game.");
             gapName = new Readout(gap);
             gap.Changed += delegate { if (syncing) return; gapName.Text = GapNames[gap.Value]; capri.SetWatchEvery(gap.Value == 0 ? 0 : Gaps[gap.Value - 1]); };
             watchMemory = Setting("Watch-along memory", WatchLineNames, c, 316, "Lines of PC dialogue held in memory while watching together. The oldest half becomes a note when Remember what she sees is on");
@@ -982,7 +982,7 @@ namespace CapriDesktop
             gameNotes = Make("Controls", 244, 911, 112, 20, delegate { ShowGameNotes(); });
             gameNotes.AccessibleName = "Game controls: teach her the keys before she plays";
             // What she says about a game they're playing, from what happens in it rather than on a timer.
-            comments = Setting("Comments", Commentary.PaceNames, 0, 938, "Game comments run separately from Watch my screen. Off stops them, in Gaming Mode too; Events only and Chatty let her watch your game");
+            comments = Setting("Comments", Commentary.PaceNames, 0, 938, "Game audio and supported game logs can still trigger reactions with Watch off. Chatty adds occasional screen looks when Watch is on.");
             commentsName = new Readout(comments);
             comments.Changed += delegate { if (syncing) return; commentsName.Text = Commentary.PaceNames[comments.Value]; capri.SetCommentPace(comments.Value); };
             // Her live reactions (F67), on by default, under Comments since they only run while her comments do.
@@ -3949,6 +3949,8 @@ namespace CapriDesktop
 
         internal void TypeProvider(string address, string key) { brainSheet.Type(address, key); }
 
+        internal void FillCustomProvider(string name, string address, string key) { if (brainSheet != null && !brainSheet.IsDisposed) brainSheet.FillCustom(name, address, key); }
+
         internal void ConnectProvider() { brainSheet.Connect(); }
 
         internal string ProviderNote { get { return brainSheet == null || brainSheet.IsDisposed ? "" : brainSheet.Status; } }
@@ -4581,7 +4583,18 @@ namespace CapriDesktop
             if (sheet != null && !sheet.IsDisposed && !sheet.Visible && sheet.Zoom != zoom) sheet.Close();
             if (sheet == null || sheet.IsDisposed) sheet = new ServerSheet(this, zoom);
             sheet.Fill(cloud, api);
-            if (!sheet.Visible) sheet.Show(this);
+            if (!sheet.Visible)
+            {
+                if (!Visible)
+                {
+                    Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+                    sheet.StartPosition = FormStartPosition.Manual;
+                    sheet.Location = new Point(
+                        area.Left + Math.Max(0, (area.Width - sheet.Width) / 2),
+                        area.Top + Math.Max(0, (area.Height - sheet.Height) / 2));
+                }
+                sheet.Show(Visible ? (IWin32Window)this : null);
+            }
             sheet.Activate();
         }
 
@@ -6498,7 +6511,7 @@ namespace CapriDesktop
                 customAddressLabel = Caption("Address", 566, 138, 190, 18, Mainframe.Type(9f), Rose);
                 customAddressBox = Input(566, 158, 190, "http://localhost:1234/v1", "Provider base URL");
                 customKeyLabel = Caption("Key", 372, 192, 384, 18, Mainframe.Type(9f), Rose);
-                customKeyBox = Input(372, 212, 384, "Optional. Blank keeps or clears saved.", "Provider API key, optional");
+                customKeyBox = Input(372, 212, 384, "Optional. Blank keeps saved.", "Provider API key, optional");
                 customKeyBox.Box.UseSystemPasswordChar = true;
                 customAddressBox.Box.TextChanged += delegate { if (!syncingSheet) { customKeyBox.Box.Clear(); UpdateSavedEnabled(); } };
                 customKeyBox.Box.TextChanged += delegate { if (!syncingSheet) UpdateSavedEnabled(); };
@@ -6529,6 +6542,14 @@ namespace CapriDesktop
             internal void SelectProvider(string id)
             {
                 if (string.IsNullOrEmpty(id)) return;
+                if (id == "new-custom" && selectedId != "new-custom")
+                {
+                    syncingSheet = true;
+                    customNameBox.Box.Text = "";
+                    customAddressBox.Box.Text = "";
+                    customKeyBox.Box.Text = "";
+                    syncingSheet = false;
+                }
                 selectedId = id;
                 pendingCloudKind = null;
                 lastCloudProblem = null;
@@ -6537,7 +6558,7 @@ namespace CapriDesktop
 
             internal void Fill()
             {
-                selectedId = BrainProviders.ResolveSheetSelection(selectedId, owner.capri.BrainProviderId(), pendingCloudKind, selectedId == "new-custom", null);
+                selectedId = BrainProviders.ResolveSheetSelection(selectedId, owner.capri.BrainProviderId(), pendingCloudKind, selectedId == "new-custom", owner.capri.CustomEndpoints);
                 Sync();
             }
 
@@ -6559,14 +6580,20 @@ namespace CapriDesktop
                 cloudKeyBox.Box.Text = secret ?? "";
             }
 
-            internal void Type(string url, string secret)
+            internal void FillCustom(string name, string address, string secret)
             {
-                SelectProvider("new-custom");
                 syncingSheet = true;
-                customAddressBox.Box.Text = url ?? "";
+                customNameBox.Box.Text = name ?? "";
+                customAddressBox.Box.Text = address ?? "";
                 customKeyBox.Box.Text = secret ?? "";
                 syncingSheet = false;
                 UpdateSavedEnabled();
+            }
+
+            internal void Type(string url, string secret)
+            {
+                SelectProvider("new-custom");
+                FillCustom("", url, secret);
             }
 
             internal void Connect()
@@ -6579,17 +6606,26 @@ namespace CapriDesktop
                     string epId = BrainProviders.EndpointIdOf(selectedId);
                     string url = customAddressBox.Box.Text;
                     string secret = customKeyBox.Box.Text;
+                    string label = customNameBox.Box.Text;
                     customKeyBox.Box.Clear();
                     if (epId != null)
                     {
                         string problem;
-                        string savedId = owner.capri.SaveNamedEndpoint(epId, customNameBox.Box.Text, url, secret, out problem);
+                        string savedId = owner.capri.SaveNamedEndpoint(epId, label, url, secret, out problem, false);
                         if (savedId == null) { Say(problem); return; }
+                        owner.capri.UseEndpoint(savedId);
+                        Sync();
+                        return;
                     }
-                    else if (!string.IsNullOrEmpty(customNameBox.Box.Text.Trim()))
+                    if (!string.IsNullOrEmpty(label.Trim()))
                     {
                         string problem;
-                        owner.capri.SaveNamedEndpoint(null, customNameBox.Box.Text, url, secret, out problem);
+                        string savedId = owner.capri.SaveNamedEndpoint(null, label, url, secret, out problem, false);
+                        if (savedId == null) { Say(problem); return; }
+                        selectedId = BrainProviders.EndpointProviderId(savedId);
+                        owner.capri.UseEndpoint(savedId);
+                        Sync();
+                        return;
                     }
                     owner.capri.UseProvider(url, secret);
                 }
@@ -6621,7 +6657,7 @@ namespace CapriDesktop
                 {
                     ProviderEndpointEntry[] endpoints = owner.capri.CustomEndpoints;
                     string active = owner.capri.BrainProviderId();
-                    selectedId = BrainProviders.ResolveSheetSelection(selectedId, active, pendingCloudKind, selectedId == "new-custom", null);
+                    selectedId = BrainProviders.ResolveSheetSelection(selectedId, active, pendingCloudKind, selectedId == "new-custom", endpoints);
                     RebuildRows(endpoints, active);
 
                     bool isCloud = BrainProviders.ValidCloudKind(selectedId);
@@ -6693,13 +6729,16 @@ namespace CapriDesktop
                         }
                         else if (string.IsNullOrEmpty(customAddressBox.Box.Text))
                         {
+                            bool legacyOnly = BrainProviders.EndpointIdOf(active) == null;
+                            string legacyAddress = legacyOnly ? owner.capri.ProviderAddress : "";
+                            bool legacyKeyed = legacyOnly && owner.capri.ProviderKeySaved;
                             customNameBox.Box.Text = "";
-                            customAddressBox.Box.Text = owner.capri.ProviderAddress;
+                            customAddressBox.Box.Text = legacyAddress;
                             customKeyBox.Box.Clear();
-                            string epSaved = owner.capri.ProviderKeySaved ? "Address and key saved. Use saved to reconnect." : "Blank key means no key.";
+                            string epSaved = legacyKeyed ? "Address and key saved. Use saved to reconnect." : "Blank key means no key.";
                             note.Text = string.IsNullOrEmpty(lastCloudProblem) ? epSaved : lastCloudProblem;
                         }
-                        customRemove.Enabled = ep != null || !string.IsNullOrEmpty(owner.capri.ProviderAddress);
+                        customRemove.Enabled = ep != null || (BrainProviders.EndpointIdOf(active) == null && !string.IsNullOrEmpty(owner.capri.ProviderAddress));
                         customChoices = ep != null ? owner.capri.CustomModelChoices(selectedId) : new string[0];
                         PopulateMenu(customModelMenu, customChoices, owner.capri.ActiveBrainModel);
                         customModelPicker.Text = ep != null && owner.capri.BrainProviderId() == selectedId && !string.IsNullOrEmpty(owner.capri.ActiveBrainModel) ? owner.capri.ActiveBrainModel : "Connect to pick a model";
@@ -6892,7 +6931,11 @@ namespace CapriDesktop
                     string epId = BrainProviders.EndpointIdOf(selectedId);
                     if (epId != null)
                     {
-                        if (owner.capri.RemoveNamedEndpoint(epId)) Say("Provider forgotten.");
+                        if (owner.capri.RemoveNamedEndpoint(epId))
+                        {
+                            selectedId = null;
+                            Say("Provider forgotten.");
+                        }
                     }
                     else
                     {

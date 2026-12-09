@@ -596,7 +596,7 @@ namespace CapriDesktop
         internal const string NoOllama = "Ollama isn't running. Install it from ollama.com and open it.";
         private const string FreeKeyPage = "https://build.nvidia.com/settings/api-keys";
         internal const string KeyChoice = "Use an API key...";
-        internal const string NotAKey = "That doesn't look like a brain key. Try NVIDIA, Google AI Studio, OpenRouter, OpenAI, Claude, DeepSeek or xAI.";
+        internal const string NotAKey = "That doesn't look like a brain key. Try NVIDIA, Google AI Studio, OpenRouter, OpenAI, Claude, DeepSeek, xAI or OpenCode Go.";
         internal const string FreeKeySteps = "Make a key on NVIDIA's page and copy it. Open Mainframe > BRAIN > Change > NVIDIA and paste it.";
         internal const string DiscordPage = "https://discord.gg/capridesktop";
         internal const string HelpPage = "https://capriai.app/help/";
@@ -1098,6 +1098,7 @@ namespace CapriDesktop
             ComputerJobs.Stepped += RemoteJobStep;
             ComputerJobs.Stepped += TimelineStep;
             ComputerJobs.Changed += TimelineJob;
+            ComputerJobs.Changed += PointsJob;
             Security.HeldChanged = RemoteJobSecurity;
             Hands.NativeWork = Limbs.RemoteWork(Hands.NativeWork);
             Hands.Work = Limbs.RemoteWork(Hands.Work);
@@ -1235,6 +1236,7 @@ namespace CapriDesktop
                 else
                 {
                     StartNews(!fresh);
+                    StartPoints();
                     if (Saved.HuskMode != 0) SetHusk(Saved.HuskMode, true);
                     int ticket = asking;
                     DispatcherTimer.RunOnce(() => Greet(ticket, DateTime.Now.Hour), TimeSpan.FromMilliseconds(1800 + introDelayMs));
@@ -1446,6 +1448,7 @@ namespace CapriDesktop
         private void SetAway(bool on)
         {
             away = on;
+            PointsAway();
             ForgetNudges();
             if (AwayChanged != null) AwayChanged();
         }
@@ -2644,6 +2647,7 @@ namespace CapriDesktop
         private void Petted()
         {
             if (PatSulking(Now)) return;
+            PointsPat();
             EndWalk();
             if (seat != null) { Play(perch); blinkWith = perchBlink; }
             else Play(grin);
@@ -7189,6 +7193,7 @@ namespace CapriDesktop
                 lastReply = said;
                 ModsReplied(said, source);
                 if (!RemoteReply(ticket, heard, said, following, phone)) return;
+                if (phone == null && source == "reply") PointsChat(said);
                 if (phone != null && phone.Shown != null) heard = phone.Shown;
                 string spoken = Speaks ? Brain.Masked(ModsSpeaking(Speakers.Words(Saved.VoiceProvider, said, Brain.Cued(said)))) : said;
                 if (Speaks && Speakers.FishCues(Saved.VoiceProvider)) spoken = Voice.Spoken(spoken, true);
@@ -7316,7 +7321,7 @@ namespace CapriDesktop
         internal void AskBrainKey()
         {
             ComeBack();
-            Talk.AskKey(BrainKeyHeard, "Paste your NVIDIA, OpenAI, Claude or DeepSeek API key and press Enter. It stays on this computer. A free NVIDIA key works.", SaveBrainKey);
+            Talk.AskKey(BrainKeyHeard, "Paste your NVIDIA, OpenAI, Claude, DeepSeek or OpenCode Go API key and press Enter. It stays on this computer. A free NVIDIA key works.", SaveBrainKey);
         }
 
         // A key she checks by reading its models, then thinks with on its best chat model until they pick another under Brain.
@@ -7337,7 +7342,7 @@ namespace CapriDesktop
             if (key.Length == 0) return;
             if (Saved.NoAi) SetNoAi(false);
             string kind = Cloud.KindOf(key);
-            if (kind == null) { frameProblem = NotAKey; if (phone != null) DropPhoneKey(NotAKey); NotifySettings(); if (phone == null) Talk.Answer(BrainKeyHeard, NotAKey); return; }
+            if (kind == null) { string refused = BetterModels.OpenCodeLegacyKey(key) ? Brain.OldGoKey : NotAKey; frameProblem = refused; if (phone != null) DropPhoneKey(refused); NotifySettings(); if (phone == null) Talk.Answer(BrainKeyHeard, refused); return; }
             frameProblem = null;
             int pickedTier = tier == 1 && Cloud.MediumKind(kind) ? 1 : 2;
             int request = ++brainRequests;
@@ -8235,7 +8240,7 @@ namespace CapriDesktop
 
         internal static bool KnownProvider(string provider)
         {
-            return provider == "nvidia" || provider == "google" || provider == "openrouter" || provider == "anthropic" || provider == "openai" || provider == "deepseek" || provider == "claudecode" || provider == "codex" || CustomProvider(provider);
+            return provider == "nvidia" || provider == "google" || provider == "openrouter" || provider == "anthropic" || provider == "openai" || provider == "deepseek" || provider == "opencode" || provider == "claudecode" || provider == "codex" || CustomProvider(provider);
         }
 
         internal const string CustomProviderPrefix = "custom:";

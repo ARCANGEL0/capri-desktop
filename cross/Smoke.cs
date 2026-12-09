@@ -560,7 +560,7 @@ namespace CapriDesktop
                 LocalVoiceChecks();
                 BrainServerChecks();
                 ProviderRegression.Run(pet, folder);
-                checks.Add("PASS provider key regression: server and key are one atomic pair, concurrent chats stay on their own pair, loopback addresses with paths work, provider switches never reuse another provider's key, saved keys are 0600, plain HTTP is refused away from this PC, provider errors, streamed errors, UI errors and logs redact the key, redirects keep it, and the unkeyed server message is unchanged");
+                checks.Add("PASS provider key regression: server and key are one atomic pair, concurrent chats stay on their own pair, loopback addresses with paths work, provider switches never reuse another provider's key, saved keys are 0600, plain HTTP is refused away from this PC, provider errors, streamed errors, UI errors and logs redact the key, redirects keep it, the unkeyed server message is unchanged, and OpenCode Go models and chats carry one stable session header");
                 ProviderRegression.Named(pet);
                 checks.Add("PASS named providers: validated connection, failed active-edit rollback, isolated credentials and models, and late one-off cancellation");
                 ChoresChecks();
@@ -3289,7 +3289,7 @@ namespace CapriDesktop
                 Settings old;
                 using (MemoryStream stream = new MemoryStream(Encoding.UTF8.GetBytes("{}"))) old = (Settings)json.ReadObject(stream);
                 if (old.LastVersion != null) throw new Exception("Old cross settings invented a last version.");
-                foreach (string last in new[] { old.LastVersion, "0.8.2", "1.0.0" })
+                foreach (string last in new[] { old.LastVersion, "0.8.2", "1.0.9" })
                 {
                     pet.Talk.Dismiss(); pet.Saved.LastVersion = last; pet.StartNews(true); pet.CheckNews(0);
                     if (pet.Talk.Reply != News.Line || voice.Calls != 0 || SettingsCopy().LastVersion != News.Version) throw new Exception("Cross update news did not show and save once from " + (last ?? "missing") + ".");
@@ -3353,11 +3353,13 @@ namespace CapriDesktop
                 MainframeWait(delegate { return pet.Talk.Reply == "Held news."; }, "late news retry");
                 if (SettingsCopy().LastVersion != News.Version) throw new Exception("Late cross news did not save when free.");
                 checks.Add("PASS cross news that finishes while busy stays pending and returns when free");
-                if (typeof(Pet).Assembly.GetName().Version.ToString(3) != News.Version) throw new Exception("Her build version " + typeof(Pet).Assembly.GetName().Version + " is not her update news version " + News.Version + ".");
+                Version crossVer = typeof(Pet).Assembly.GetName().Version;
+                string crossText = crossVer.Revision > 0 ? crossVer.ToString(4) : crossVer.ToString(3);
+                if (crossText != News.Version) throw new Exception("Her build version " + crossVer + " is not her update news version " + News.Version + ".");
                 checks.Add("PASS her build version and the version her updates compare are the one in her update news");
                 foreach (string question in new[] { "what's new?", "what's new in this update?", "what changed?", "what did the update add?" })
                     if (News.Matching(question) != "What's new: " + News.Facts) throw new Exception("Cross update help missed " + question);
-                foreach (string fact in new[] { "Lite mode:", "Custom endpoints:", "Spend:", "Chimes:", "Favourites:", "Provider help:" })
+                foreach (string fact in new[] { "Points:", "Lite mode:", "Custom endpoints:", "Spend:", "Chimes:", "Favourites:", "Provider help:" })
                     if (!News.Facts.Contains(fact)) throw new Exception("Cross update help missed " + fact);
                 if (News.Facts.Contains("Plasma:") != OperatingSystem.IsLinux()) throw new Exception("Cross update help put the Plasma fix on the wrong platform.");
                 // Whole words, so "requests for your OK" isn't read as Quest. Code mods run here too from 0.8.7.
@@ -5669,6 +5671,7 @@ namespace CapriDesktop
                 Spend.Forget();
             }
             ResourcesChecks(frame);
+            PointsSheetChecks(frame);
         }
 
         private void ResourcesChecks(Mainframe frame)
@@ -5773,6 +5776,101 @@ namespace CapriDesktop
             {
                 Resources.Source = readWas;
                 if (sheet != null) sheet.Close();
+                frame.ShowSettings(pagedWas);
+                frame.Sync();
+            }
+        }
+
+        private void PointsSheetChecks(Mainframe frame)
+        {
+            PointsChecks.Missions(checks);
+            PointsChecks.Double(checks);
+            var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            bool pagedWas = frame.SettingsShown;
+            Settings saved = pet.Saved;
+            DateTimeOffset now = DateTimeOffset.Now;
+            PointsSheet sheet = null;
+            try
+            {
+                saved.PointsBalance = 85;
+                saved.PointsLifetime = 300;
+                saved.PointsOwned = (1 << 1) | (1 << PointsShop.Frame);
+                saved.PointsTitle = 2;
+                saved.PointsFrame = true;
+                saved.PointsDay = now.Year * 10000 + now.Month * 100 + now.Day;
+                saved.PointsToday = new[] { 3, 2, 1, 0, 0, 1 };
+                saved.PointsProgress = new[] { 2280000, 6, 3, 0, 0, 0 };
+                saved.PointsEarned = 34;
+                frame.ShowSettings(false);
+                frame.Sync();
+                NeonCaption note = (NeonCaption)typeof(Mainframe).GetField("updateNote", fields).GetValue(frame);
+                NeonButton opener = frame.Button("Points");
+                if (opener == null || !opener.IsVisible || !opener.Chevron) throw new Exception("The Mainframe's main page has no Points key with a chevron.");
+                if (Math.Abs(Canvas.GetTop(opener) - Canvas.GetTop(note) - 90) > 0.5) throw new Exception("The Points key isn't 90 below her update note, under Spend: " + Canvas.GetTop(opener) + " / " + Canvas.GetTop(note));
+                if (Avalonia.Automation.AutomationProperties.GetName(opener) != "Points: earn them with her, then spend them on Max passes and looks") throw new Exception("The Points key's accessible name says " + Avalonia.Automation.AutomationProperties.GetName(opener));
+                NeonCaption line = (NeonCaption)typeof(Mainframe).GetField("pointsLine", fields).GetValue(frame);
+                if (line.Text != "85 pts · Max ready · NETRUNNER" || line.TextFits() != null) throw new Exception("The Mainframe's points line says " + line.Text);
+                if (!frame.GoldFrame) throw new Exception("The gold frame didn't light her Mainframe's corners.");
+                frame.Press("Points");
+                sheet = frame.PointsWindow;
+                if (sheet == null || sheet.Title != "Capri points") throw new Exception("The Points key didn't open the Capri points sheet.");
+                Func<string, string> said = name => ((NeonCaption)sheet.Rows[name]).Text;
+                Func<string, NeonButton> key = name => (NeonButton)sheet.Rows[name];
+                for (int tab = 0; tab < PointsSheet.Tabs.Length; tab++)
+                {
+                    sheet.Pick(tab);
+                    string crowded = sheet.Crowded();
+                    if (crowded != null) throw new Exception("The Points sheet's " + PointsSheet.Tabs[tab] + " tab is crowded: " + crowded);
+                }
+                sheet.Pick(PointsSheet.Max);
+                if (said("Balance") != "85 PTS" || !key("Pass 0").IsEnabled || key("Pass 1").IsEnabled || said("Pass why 1") != "Need 205 more points" || said("Pool") != "MAX PASSES OPEN")
+                    throw new Exception("The Points sheet's Max passes read " + said("Balance") + " / " + said("Pass why 1") + " / " + said("Pool"));
+                sheet.Pick(PointsSheet.Daily);
+                if (said("Today") != "+34 today · resets at midnight") throw new Exception("The Points sheet's daily total says " + said("Today"));
+                if (said("Mission state " + PointsShop.Company) != "38/60 MIN · PAUSED WHILE YOU’RE AWAY" || said("Mission today " + PointsShop.Chat) != "TODAY 2/6" ||
+                    said("Mission state " + PointsShop.Chat) != "6/10 · ON ITS WAY" || said("Mission state " + PointsShop.Pats) != "3/5 · ON ITS WAY" || said("Mission state " + PointsShop.Computer) != "1/4 · ON ITS WAY")
+                    throw new Exception("The Points sheet's missions read " + said("Mission state " + PointsShop.Company) + " / " + said("Mission state " + PointsShop.Chat) + " / " + said("Mission state " + PointsShop.Pats));
+                if (sheet.Rows.ContainsKey("Mission " + PointsShop.Finish) || sheet.Rows.ContainsKey("Mission " + PointsShop.Win)) throw new Exception("Board game missions showed on Mac or Linux.");
+                var doubling = (NeonSwitch)sheet.Rows["Double or Nothing"];
+                doubling.Flip();
+                if (!pet.Points.Double || !saved.PointsDouble || said("Flips") != "10 flips left today") throw new Exception("Double or Nothing didn't switch on from the Points sheet: " + said("Flips"));
+                doubling.Flip();
+                if (pet.Points.Double) throw new Exception("Double or Nothing didn't switch off from the Points sheet.");
+                sheet.Pick(PointsSheet.OneTime);
+                if (said("Follow state 0") != "Click OPEN, then CHECK" || key("Check 0").Text != "CHECK" || said("Milestone progress " + PointsShop.FirstPass) != "0 / 1" ||
+                    said("Milestone progress " + PointsShop.HeadPats) != "0 / 100" || sheet.Rows.ContainsKey("Milestone " + PointsShop.BoardWins))
+                    throw new Exception("The Points sheet's one-time rows read " + said("Follow state 0") + " / " + said("Milestone progress " + PointsShop.HeadPats));
+                sheet.Pick(PointsSheet.Rewards);
+                if (key("Look button 1").Text != "EQUIPPED" || key("Look button 0").Text != "150 PTS" || key("Look button " + PointsShop.Frame).Text != "EQUIPPED")
+                    throw new Exception("The Points sheet's looks read " + key("Look button 0").Text + " / " + key("Look button 1").Text);
+                key("Look button 0").Press();
+                if (said("Buy note") != "Need 65 more points" || saved.PointsBalance != 85) throw new Exception("A look they can't afford said " + said("Buy note"));
+                saved.PointsBalance = 400;
+                sheet.Sync();
+                key("Look button 0").Press();
+                if (key("Look button 0").Text != "BUY 150?" || saved.PointsBalance != 400) throw new Exception("A buy didn't ask first: " + key("Look button 0").Text);
+                key("Look button 0").Press();
+                if (saved.PointsBalance != 250 || (saved.PointsOwned & 1) == 0 || key("Look button 0").Text != "EQUIP") throw new Exception("Buying CHOOM left " + saved.PointsBalance + " points and " + key("Look button 0").Text);
+                key("Look button 0").Press();
+                if (key("Look button 0").Text != "EQUIPPED" || key("Look button 1").Text != "EQUIP" || pet.Points.Title != "CHOOM") throw new Exception("Equipping CHOOM left " + key("Look button 1").Text);
+                string crowdedAfter = sheet.Crowded();
+                if (crowdedAfter != null) throw new Exception("The Points sheet's looks are crowded after a buy: " + crowdedAfter);
+                frame.Sync();
+                if (line.Text != "250 pts · Max ready · CHOOM") throw new Exception("The Mainframe's points line didn't follow the buy: " + line.Text);
+                frame.OpenPage("points");
+                if (frame.PointsWindow != sheet) throw new Exception("Opening the points page made a second Points sheet.");
+                string help = SelfKnow.Matching("how do points work?") ?? "";
+                if (!help.StartsWith("Points: ", StringComparison.Ordinal) || help.Contains("Windows") || help.Contains("board game")) throw new Exception("Her Points help says " + help);
+                checks.Add("PASS points sheet on Mac and Linux: the Points key 90 below her update note with her balance, Max ready and title, the gold frame on her Mainframe, MAX, DAILY, ONE-TIME and REWARDS tabs with nothing crowded or cut, passes locked until affordable, the four missions here without board games, Double or Nothing saving both ways, follows and reachable milestones, and a look that asks first, buys, equips and shows on her Mainframe");
+            }
+            finally
+            {
+                if (sheet != null) sheet.Close();
+                saved.PointsBalance = saved.PointsLifetime = saved.PointsOwned = saved.PointsTitle = saved.PointsDay = 0;
+                saved.PointsFrame = saved.PointsDouble = false;
+                saved.PointsToday = saved.PointsProgress = null;
+                saved.PointsEarned = null;
+                saved.PointsFlips = 0;
                 frame.ShowSettings(pagedWas);
                 frame.Sync();
             }

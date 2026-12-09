@@ -97,7 +97,7 @@ namespace CapriDesktop
                 "SmokeWorkspaceTool", "SmokeWorkspace", "SmokeWorkspaceLiveModes", "SmokeWorkspaceStream",
                 "SmokeWorkspaceFolders", "SmokeWorkspaceWindow", "SmokeWorkspaceLook", "SmokeWorkspacePickers",
                 "SmokeWorkspaceWords", "SmokeSetupFiles", "SmokeSetupWindow", "SmokePackageMarker", "SmokePackaged",
-                "SmokeGlassCallRow", "SmokeGlassCalls", "SmokeGlassCapri", "SmokeGlassFrame", "SmokeGlassHome", "SmokeGlassIcons", "SmokeGlassLive", "SmokeGlassMods", "SmokeGlassMotion", "SmokeGlassQuick", "SmokeGlassRows", "SmokeGlassSettings", "SmokeGlassSheets", "SmokePowerSaver", "SmokePerformance", "SmokePerf", "SmokeMenuWait"
+                "SmokeGlassCallRow", "SmokeGlassCalls", "SmokeGlassCapri", "SmokeGlassFrame", "SmokeGlassHome", "SmokeGlassIcons", "SmokeGlassLive", "SmokeGlassMods", "SmokeGlassMotion", "SmokeGlassSound", "SmokeMainframeMotion", "SmokeGlassText", "SmokeGlassQuick", "SmokeGlassCasino", "SmokeTreats", "SmokePad", "SmokeGlassRows", "SmokeGlassSettings", "SmokeGlassSheets", "SmokePowerSaver", "SmokePerformance", "SmokePerf", "SmokeMenuWait"
             }),
             new KeyValuePair<string, string[]>("Animations", new[]
             {
@@ -119,7 +119,7 @@ namespace CapriDesktop
                 "SmokeOwnSettings", "SmokeSettingsTool", "SmokeOwnSliders", "SmokeEverydayAsks", "SmokeHelpForTools",
                 "SmokeClaims", "SmokeSighted", "SmokeActions", "SmokeActionEnds", "SmokeChoiceGates", "SmokeMixedAsks",
                 "SmokeFiles", "SmokeRequests", "SmokeCare", "SmokeReminders", "SmokeSavedLists",
-                "SmokeCalendarReminders", "SmokeNews", "SmokeSelfKnow", "SmokeToolKit", "SmokeUnreadableSettings",
+                "SmokeCalendarReminders", "SmokeCrashReports", "SmokeCrashLoop", "SmokeNews", "SmokeSelfKnow", "SmokeToolKit", "SmokeUnreadableSettings",
                 "SmokeFetch", "SmokeSaveLog", "SmokeHeldSettings", "SmokeFolderNotices", "SmokeBrainNotes", "SmokeToolCallErrors",
                 "SmokeBrainOnlyText", "SmokeShownToYou", "SmokeJobPanelFixes", "SmokeRateLimits", "SmokeThinking",
                 "SmokeSpecialLetters", "SmokeWordingFixes", "SmokeHelpQuotes", "SmokeSmallWording", "SmokePrivacy",

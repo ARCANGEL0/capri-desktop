@@ -15,8 +15,9 @@ namespace CapriDesktop
     internal static class News
     {
 #if CROSS
-        internal const string Version = "0.9.9";
+        internal const string Version = "1.0.2";
         internal static readonly string Facts = "Capri " + Version + (OperatingSystem.IsLinux() ? " on Linux.\n" : " on Mac.\n")
+            + "Points: earn them from daily missions, follows and milestones, opt in to Double or Nothing, and spend them on Max passes, Mainframe titles and a gold frame. Open them from Mainframe > Points.\n"
             + "Lite mode: she rests her local brain and pauses Watch my screen. The Resources panel has a Why slow? check that explains what she can measure.\n"
             + "Custom endpoints: connect an OpenAI-compatible server from the brain picker, with a URL, optional key and a model.\n"
             + "Spend: see tracked token use and estimated API costs by model in Mainframe.\n"
@@ -26,14 +27,18 @@ namespace CapriDesktop
             + (OperatingSystem.IsLinux() ? "\nPlasma: fixed the handoff to computer controls on Wayland when uinput is available." : "");
         internal static readonly string Line = "I just updated to " + Version + ": I have Lite mode, a Spend panel and support for your own chat server. Ask me what's new.";
 #else
-        internal const string Version = "0.9.9";
-        internal const string Facts = "Capri " + Version + " on Windows.\n"
-            + "Holocall: right-click me and pick Size > Holocall for a compact portrait and call controls with art by Qewiw.\n"
-            + "Full size: choose it from Size to put my portrait across your current screen.\n"
-            + "Capri Camera: after setting it up in my Room, choose Size > Capri Camera and select the Capri Camera device in the Discord desktop app.\n"
-            + "Startup: Qewiw's Peek is my new default, with an arm reach and a pull-up. You can pick another intro in Mainframe.\n"
-            + "Menus: right-click and tray menus fit the screen where they open, including monitors with different scaling.";
-        internal const string Line = "I just updated to " + Version + ": try Holocall or Full size from my Size menu, and check out my new Peek startup. Ask me what's new.";
+        internal const string Version = "1.0.2";
+        internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
+            + "Neoni Pad: click NEONI PAD right at the top of HOME to watch mini Capri walk around her painted apartment, pet her, adopt an Alley Cat to raise together, let Capri name the cat and her Backyard Coop chickens, and unlock the Mini Fridge, Cozy Lamp, Garden Plot and Backyard Coop.\n"
+            + "Treats: spend Points in the new TREATS tab on snacks (8 to 28 PTS), gifts (25 to 120 PTS, including the Pet Rock) and Pad upgrades, with crunch and chime sounds and new reactions.\n"
+            + "Glass Mainframe: a new translucent Mainframe with HOME, CALLS, MODS and SETTINGS, lower idle CPU use on Windows 10 and multi-GPU setups, and a Ko-fi support banner on HOME.\n"
+            + "Points: earn points from daily and one-time missions (including Follow lachysdev on Ko-fi for +50 PTS), opt in to Double or Nothing on mission payouts, and swap points for Claude Max passes, limited-time Meta Ember 1.1 promo passes (15 or 45 PTS until Dec 15), treats, Pad upgrades and cosmetics.\n"
+            + "Quick tools: hold Alt+Q over games or desktop to pick tools without leaving what you're doing.\n"
+            + "Call sigil: hover over her for the radial TYPE, TALK, CALL and MORE ring, with Peek mode (Hide > PEEK), live call timer and mic bars.\n"
+            + "Mods and Holocall: one-click mod publish from MODS and cleaner Holocall startup transparency.\n"
+            + "Help: Settings > Help shows live status lights, crash report IDs, what to try and a scrubbed Copy for Discord helpers summary.\n"
+            + "Startup: Plug in is my default startup intro, and you can pick another in Settings > MOVES.";
+        internal static readonly string Line = "I just updated to " + Version + ": I have my own Neoni Pad apartment and a Treats Shop where you can feed me snacks and buy me a Pet Rock. Ask me what's new.";
 #endif
         internal static string Prompt { get { return "(You just updated to Capri " + Version + ". Tell the user what is new in one or two short lines, in your own voice and the language they use with you. Use only these facts. Do not invent features or name people. Facts: " + Facts + ")"; } }
 
@@ -380,11 +385,11 @@ namespace CapriDesktop
         internal bool Claude { get { return Kind == "anthropic"; } }
         // Their own Claude or ChatGPT plan, through Claude Code or Codex on their PC.
         internal bool Plan { get { return Plans.Is(Kind); } }
-        internal string Name { get { return Kind == "local" ? Brain.ServerName(Port) : Kind == "anthropic" ? "Claude" : Kind == "google" ? "Gemini" : Kind == "openai" ? "ChatGPT" : Kind == "xai" ? "Grok" : Plan ? Plans.App(Kind) : Company; } }
+        internal string Name { get { return Kind == "local" ? Brain.ServerName(Port) : Kind == "anthropic" ? "Claude" : Kind == "google" ? "Gemini" : Kind == "openai" ? "ChatGPT" : Kind == "xai" ? "Grok" : Kind == "opencode" ? "OpenCode Go" : Plan ? Plans.App(Kind) : Company; } }
         internal string Company { get { return Kind == "local" ? Name : CompanyOf(Kind); } }
-        internal static string CompanyOf(string kind) { return kind == "anthropic" || kind == "claudecode" ? "Anthropic" : kind == "deepseek" ? "DeepSeek" : kind == "nvidia" ? "NVIDIA" : kind == "google" ? "Google AI" : kind == "openrouter" ? "OpenRouter" : kind == "xai" ? "xAI" : kind == "openai" || kind == "codex" ? "OpenAI" : "That provider"; }
+        internal static string CompanyOf(string kind) { return kind == "anthropic" || kind == "claudecode" ? "Anthropic" : kind == "deepseek" ? "DeepSeek" : kind == "nvidia" ? "NVIDIA" : kind == "google" ? "Google AI" : kind == "openrouter" ? "OpenRouter" : kind == "xai" ? "xAI" : kind == "opencode" ? "OpenCode" : kind == "openai" || kind == "codex" ? "OpenAI" : "That provider"; }
         internal string Source { get { return Kind + (Kind == "local" ? "|" + Host : "") + "|" + Model; } }
-        internal string Sight { get { return Kind == "local" || Kind == "google" || Kind == "openrouter" ? Source : Model; } }
+        internal string Sight { get { return Kind == "local" || Kind == "google" || Kind == "openrouter" || Kind == "opencode" ? Source : Model; } }
 
         internal static bool IsCode(string key) { return Regex.IsMatch((key ?? "").Trim().ToUpperInvariant(), @"\ACAPRI(?:-[A-Z0-9]{2,12})?(-[0-9A-HJKMNP-TV-Z]{4}){4}\z"); }
 
@@ -405,12 +410,14 @@ namespace CapriDesktop
             if (Plans.KindOf(key) != null) return Plans.KindOf(key);
             // Google AI Studio gives out keys that start AQ. now (Senshy, Echo, ALASTOR and lluvia.flac, 1 Nov).
             if (key.StartsWith("AIza", StringComparison.Ordinal) || key.StartsWith("AQ.", StringComparison.Ordinal)) return "google";
+            if (BetterModels.OpenCodeKey(key)) return "opencode";
             if (BetterModels.XaiKey(key)) return "xai";
             if (key.StartsWith("sk-or-", StringComparison.Ordinal)) return "openrouter";
             if (key.StartsWith("sk-nous-", StringComparison.Ordinal)) return null;
             if (key.StartsWith("sk-ant-", StringComparison.Ordinal) || IsCode(key)) return "anthropic";
             if (key.StartsWith("nvapi-", StringComparison.Ordinal)) return "nvidia";
             if (Regex.IsMatch(key, "^sk-[0-9a-f]{32}$")) return "deepseek";
+            if (BetterModels.OpenCodeLegacyKey(key)) return null;
             return key.StartsWith("sk-", StringComparison.Ordinal) ? "openai" : null;
         }
 
@@ -479,7 +486,7 @@ namespace CapriDesktop
         {
             if (code) return "Capri codes stay on Low";
             if (Plans.Is(kind)) return "its app sets this";
-            return kind == "openai" || kind == "anthropic" || kind == "google" || kind == "deepseek" || kind == "nvidia" || kind == "openrouter" || kind == "kimi" ? null : "not for local brains";
+            return kind == "openai" || kind == "anthropic" || kind == "google" || kind == "deepseek" || kind == "nvidia" || kind == "openrouter" || kind == "kimi" || kind == "opencode" ? null : "not for local brains";
         }
 
         // Why a model can't take a level, in a few words for its menu row, or null when it can.
@@ -657,6 +664,7 @@ namespace CapriDesktop
         internal static string Nvidia = "https://integrate.api.nvidia.com";
         internal static string Google = "https://generativelanguage.googleapis.com/v1beta/openai";
         internal static string OpenRouter = "https://openrouter.ai/api/v1";
+        internal static string OpenCode = "https://opencode.ai/inference/go";
         private static readonly string[] NvidiaPicks = { "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-bolt-e4b", "openai/gpt-oss-20b", "meta/llama-3.2-11b-vision-instruct" };
         // Marked recommended at the top of an NVIDIA key's models: Nemotron Super, which sees screens, and Nemotron's reasoning model.
         private static readonly string[] NvidiaRecommended = { "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning" };
@@ -722,7 +730,10 @@ namespace CapriDesktop
             if (told != null) told(what);
         }
 
-        internal const string NotAKey = "That isn't a Gemini, OpenRouter, NVIDIA, OpenAI, Claude, DeepSeek or xAI key.";
+        internal const string NotAKey = "That isn't a Gemini, OpenRouter, NVIDIA, OpenAI, Claude, DeepSeek, xAI or OpenCode Go key.";
+        internal const string OldGoKey = "A 64-character sk- key isn't guessed. For OpenCode Go, use Provider with https://opencode.ai/inference/go.";
+        internal const string NoGoPlan = "This key isn't on an OpenCode Go plan. Subscribe at opencode.ai/console/go, or pick another brain key.";
+        internal const string MissingSession = "OpenCode Go didn't accept this conversation's session. Try again or choose another brain key.";
         internal const string NoFreeModels = "OpenRouter has no free chat models on this key. Try Refresh or switch to Paid.";
         // HTTP 451, or a block page where the API's answer should be: the service turns away their country or network, so every key
         // fails the same way (ticket 84, coshac1 on NVIDIA; ticket 88, Void on OpenRouter; both in Russia).
@@ -741,6 +752,27 @@ namespace CapriDesktop
         private readonly object gate = new object();
         private readonly List<HttpWebRequest> active = new List<HttpWebRequest>();
         private int cancelled;
+        private readonly object openCodeGate = new object();
+        private string openCodeKey, openCodeRoute, openCodeSession;
+        private string GoSession(string route, string key)
+        {
+            lock (openCodeGate)
+            {
+                if (openCodeSession == null || openCodeRoute != route || openCodeKey != key)
+                {
+                    openCodeRoute = route;
+                    openCodeKey = key;
+                    openCodeSession = NewOpenCodeSession();
+                }
+                return openCodeSession;
+            }
+        }
+
+        private void ResetGoSession()
+        {
+            lock (openCodeGate) { openCodeSession = null; openCodeRoute = null; openCodeKey = null; }
+        }
+        private static string NewOpenCodeSession() { return "ses_" + Guid.NewGuid().ToString("N"); }
         internal static string LogPath;
         // The keys she has saved, so a line in errors.txt never keeps one whole, whatever its shape (Scrubbed).
         internal static Func<string[]> Secrets = delegate { return new string[0]; };
@@ -768,16 +800,22 @@ namespace CapriDesktop
         internal string Server
         {
             get { lock (serverGate) return server; }
-            set { lock (serverGate) { if (!string.Equals(server, value, StringComparison.Ordinal)) serverKey = null; server = value; } }
+            set { lock (serverGate) if (server != value) SetServer(value, null); }
         }
         internal string ServerKey
         {
             get { lock (serverGate) return serverKey; }
-            set { lock (serverGate) serverKey = value; }
+            set { lock (serverGate) SetServer(server, value); }
         }
         internal void SetServer(string address, string key)
         {
-            lock (serverGate) { server = address; serverKey = address == null ? null : key; }
+            lock (serverGate)
+            {
+                if (address == null) key = null;
+                if (server != address || serverKey != key) ResetGoSession();
+                server = address;
+                serverKey = key;
+            }
         }
         internal void GetServer(out string address, out string key)
         {
@@ -799,7 +837,21 @@ namespace CapriDesktop
         private volatile string unstreamed, noStreamUsage;
         private volatile string thinker;
         private volatile string ollamaCpu;
-        internal volatile Cloud Remote;
+        private volatile Cloud remoteBrain;
+        internal Cloud Remote
+        {
+            get { return remoteBrain; }
+            set
+            {
+                lock (openCodeGate)
+                {
+                    Cloud previous = remoteBrain;
+                    if ((previous == null ? null : previous.Key) != (value == null ? null : value.Key)
+                        || (previous == null ? null : previous.Kind) != (value == null ? null : value.Kind)) ResetGoSession();
+                    remoteBrain = value;
+                }
+            }
+        }
 #if CROSS
         internal volatile IBrainProvider Provider;
         internal Action<string> Streamed;
@@ -2120,15 +2172,21 @@ namespace CapriDesktop
         internal static string[] ServerModels(string address, string key = null)
         {
             if (!string.IsNullOrEmpty(key) && !ServerKeySafe(address)) throw new BrainException("Use https for a provider elsewhere. A key over plain http isn't safe.", true);
-            HttpWebRequest request = Create(address + "/v1/models", 5000);
+            bool go = IsOpenCodeGo(address);
+            HttpWebRequest request = Create(go ? Address("opencode", "/models") : address + "/v1/models", 5000);
             bool signed = !string.IsNullOrEmpty(key);
-            if (signed) SignServer(request, key);
+            if (signed) SignServer(request, key, go ? NewOpenCodeSession() : null);
             try
             {
                 using (WebResponse response = request.GetResponse())
                 using (Stream body = response.GetResponseStream())
                 {
                     if (signed) CheckRedirect(response);
+                    if (go)
+                    {
+                        using (var reader = new StreamReader(body, Encoding.UTF8))
+                            return ReadCloudModels("opencode", reader.ReadToEnd()).ToArray();
+                    }
                     CloudModelPage page = (CloudModelPage)new DataContractJsonSerializer(typeof(CloudModelPage)).ReadObject(body);
                     List<string> names = new List<string>();
                     if (page != null && page.Models != null) foreach (CloudModel model in page.Models) if (model != null && Chats(model.Id)) names.Add(model.Id);
@@ -2137,7 +2195,7 @@ namespace CapriDesktop
             }
             catch (WebException error)
             {
-                if (error.Response != null) throw Problem(error, true, null, key);
+                if (error.Response != null) throw Problem(error, true, go ? "opencode" : null, key);
                 throw new BrainException(error.Status == WebExceptionStatus.Timeout ? "The provider took too long to list its models." : "Couldn't reach the provider. Check the address.", true);
             }
         }
@@ -2215,12 +2273,12 @@ namespace CapriDesktop
         private static bool Images(CloudModel model) { return model != null && model.Architecture != null && model.Architecture.Input != null && Array.IndexOf(model.Architecture.Input, "image") >= 0; }
         private static bool Tools(CloudModel model) { return model != null && model.Parameters != null && Array.IndexOf(model.Parameters, "tools") >= 0; }
         // Claude Code and Codex get her tools written out, since they run with none of their own.
-        internal static bool HasTools(Cloud remote) { return remote == null || !remote.Plan && (remote.Kind != "openrouter" || Tools(Listed(remote.Kind, remote.Model))); }
+        internal static bool HasTools(Cloud remote) { return remote == null || !remote.Plan && ((remote.Kind != "openrouter" && remote.Kind != "opencode") || Tools(Listed(remote.Kind, remote.Model))); }
 
         internal bool Sighted(Cloud remote)
         {
             if (Unsighted == remote.Sight) return false;
-            if (remote.Kind == "openrouter" || remote.Kind == "xai") return Images(Listed(remote.Kind, remote.Model));
+            if (remote.Kind == "openrouter" || remote.Kind == "xai" || remote.Kind == "opencode") return Images(Listed(remote.Kind, remote.Model));
             bool sees;
             lock (serverEyes) return remote.Kind != "local" || !serverEyes.TryGetValue(remote.Source, out sees) || sees;
         }
@@ -2399,6 +2457,11 @@ namespace CapriDesktop
                 try { json = BetterModels.XaiCatalog(json); }
                 catch (FormatException) { throw new BrainException(BetterModels.CatalogError, true); }
             }
+            if (kind == "opencode")
+            {
+                try { json = BetterModels.OpenCodeCatalog(json); }
+                catch (FormatException) { throw new BrainException(BetterModels.OpenCodeCatalogError, true); }
+            }
             CloudModelPage page;
             try
             {
@@ -2418,14 +2481,15 @@ namespace CapriDesktop
                 if (kind == "openrouter" && model.Architecture != null && model.Architecture.Output != null && Array.IndexOf(model.Architecture.Output, "text") < 0) continue;
                 found.Add(model);
             }
-            found.Sort(delegate(CloudModel a, CloudModel b)
-            {
-                int order = kind == "nvidia" ? Pick(a.Id).CompareTo(Pick(b.Id)) : kind == "openrouter" ? RouterPick(a).CompareTo(RouterPick(b)) : kind == "google" ? FlashPick(a.Id).CompareTo(FlashPick(b.Id)) : 0;
-                if (order == 0 && kind == "google") order = GeminiVersion(b.Id).CompareTo(GeminiVersion(a.Id));
-                if (order == 0) order = string.CompareOrdinal(b.CreatedAt ?? "", a.CreatedAt ?? "");
-                if (order == 0) order = b.Created.CompareTo(a.Created);
-                return order != 0 ? order : string.CompareOrdinal(a.Id, b.Id);
-            });
+            if (kind != "opencode")
+                found.Sort(delegate(CloudModel a, CloudModel b)
+                {
+                    int order = kind == "nvidia" ? Pick(a.Id).CompareTo(Pick(b.Id)) : kind == "openrouter" ? RouterPick(a).CompareTo(RouterPick(b)) : kind == "google" ? FlashPick(a.Id).CompareTo(FlashPick(b.Id)) : 0;
+                    if (order == 0 && kind == "google") order = GeminiVersion(b.Id).CompareTo(GeminiVersion(a.Id));
+                    if (order == 0) order = string.CompareOrdinal(b.CreatedAt ?? "", a.CreatedAt ?? "");
+                    if (order == 0) order = b.Created.CompareTo(a.Created);
+                    return order != 0 ? order : string.CompareOrdinal(a.Id, b.Id);
+                });
             if (found.Count == 0) throw new BrainException(Cloud.CompanyOf(kind) + " has no chat models on this key.", true);
             lock (cloudModels)
             {
@@ -2503,6 +2567,7 @@ namespace CapriDesktop
             if (kind == "nvidia") return Nvidia + "/v1" + path;
             if (kind == "google") return Google + path;
             if (kind == "openrouter") return OpenRouter + path;
+            if (kind == "opencode") return OpenCode + (path == "/models" ? "/v1" : "/openai/v1") + path;
             if (kind == "openai") return OpenAi + "/v1" + path;
             if (kind == "xai") return BetterModels.XaiAddress(path);
             throw new BrainException("That key's provider isn't supported.", true);
@@ -2530,6 +2595,11 @@ namespace CapriDesktop
             if (kind == "deepseek") return models.Contains("deepseek-flash") ? "deepseek-flash" : models[0];
             if (kind == "xai") return models.Contains("grok-4.7") ? "grok-4.7" : models[0];
             if (kind == "nvidia") { foreach (string id in NvidiaPicks) if (models.Contains(id)) return id; return models[0]; }
+            if (kind == "opencode")
+            {
+                foreach (string id in models) if (Images(Listed(kind, id)) && Tools(Listed(kind, id))) return id;
+                return models[0];
+            }
             if (kind == "google")
             {
                 string flash = models[0];
@@ -2563,10 +2633,18 @@ namespace CapriDesktop
 
         private static void ShutDoor(string key, string address) { lock (headerKeys) headerKeys.Remove(Door(key, address)); }
 
-        private static void Sign(HttpWebRequest request, string key, bool claude)
+        private static bool IsOpenCodeGo(string address)
+        {
+            return string.Equals(address, OpenCode, StringComparison.Ordinal)
+                || string.Equals(address, OpenCode + "/openai", StringComparison.Ordinal);
+        }
+
+        private static void Sign(HttpWebRequest request, string key, bool claude, string session = null)
         {
             request.AllowAutoRedirect = false;
-            if (Cloud.KindOf(key) == "openrouter") request.Headers["X-Title"] = "Capri";
+            string kind = Cloud.KindOf(key);
+            if (kind == "openrouter") request.Headers["X-Title"] = "Capri";
+            if (kind == "opencode") request.Headers["x-opencode-session"] = session ?? NewOpenCodeSession();
             bool headerKey;
             lock (headerKeys) headerKey = headerKeys.Contains(Door(key, request.RequestUri.AbsoluteUri));
             if (headerKey) { request.Headers["x-goog-api-key"] = key; return; }
@@ -2575,10 +2653,11 @@ namespace CapriDesktop
             request.Headers["anthropic-version"] = "2026-10-21";
         }
 
-        private static void SignServer(HttpWebRequest request, string key)
+        private static void SignServer(HttpWebRequest request, string key, string session = null)
         {
             request.AllowAutoRedirect = false;
             request.Headers["Authorization"] = "Bearer " + key;
+            if (session != null) request.Headers["x-opencode-session"] = session;
         }
 
 #if !CROSS
@@ -2756,7 +2835,7 @@ namespace CapriDesktop
             // message. Her system prompt then stays the same from one message to the next, so a brain on their PC reuses it instead of
             // reading it all again (Mirit0, #226).
             string heard = string.IsNullOrEmpty(callLines) ? "" : "\n" + callLines;
-            string turn = ForYou(Now() + Seen() + Gap() + heard + NightCity.Turn());
+            string turn = ForYou(Now() + Seen() + Gap() + heard + NightCity.Turn() + CapriCare.BrainTurn());
             // A brain on their PC chats without her tools, so it's told it can write her heart into a reply (Lachy, 12 Nov).
             string heartNote = act != null && !fileChat && OnThisPc ? Hands.LocalHeart : "";
             string poseNote = pose == null ? "" : pose.Note;
@@ -4070,9 +4149,9 @@ namespace CapriDesktop
 
         // plain: a call outside her chat, which keeps today's settings whatever's picked.
 #if CROSS
-        private string Think(string model, List<ChatMessage> messages, bool tools, List<KeyValuePair<string, ToolArguments>> calls, string parts = null, int limit = 90, int ticket = -1, bool routing = false, string openAiTools = null, string claudeTools = null, bool job = false, bool plain = false, bool computerAction = false, bool rounds = false)
+        internal string Think(string model, List<ChatMessage> messages, bool tools, List<KeyValuePair<string, ToolArguments>> calls, string parts = null, int limit = 90, int ticket = -1, bool routing = false, string openAiTools = null, string claudeTools = null, bool job = false, bool plain = false, bool computerAction = false, bool rounds = false)
 #else
-        private string Think(string model, List<ChatMessage> messages, bool tools, List<KeyValuePair<string, ToolArguments>> calls, string parts = null, int limit = 90, int ticket = -1, bool routing = false, string openAiTools = null, string claudeTools = null, bool job = false, bool plain = false, bool rounds = false)
+        internal string Think(string model, List<ChatMessage> messages, bool tools, List<KeyValuePair<string, ToolArguments>> calls, string parts = null, int limit = 90, int ticket = -1, bool routing = false, string openAiTools = null, string claudeTools = null, bool job = false, bool plain = false, bool rounds = false)
 #endif
         {
             Check(ticket);
@@ -4152,7 +4231,8 @@ namespace CapriDesktop
                 if (level != ThinkingLevels.Default) ThinkingLevels.Apply(body, remote.Kind, level, tools);
                 if (pick != null) body.Extra = pick.Extra;
                 string address = remote.Kind == "local" ? remote.Host + "/v1/chat/completions" : Address(remote.Kind, "/chat/completions");
-                Action<HttpWebRequest> sign = remote.Kind == "local" ? null : new Action<HttpWebRequest>(delegate(HttpWebRequest request) { Sign(request, remote.Key, false); });
+                string session = remote.Kind == "opencode" ? (job || routing ? NewOpenCodeSession() : GoSession(address, remote.Key)) : null;
+                Action<HttpWebRequest> sign = remote.Kind == "local" ? null : new Action<HttpWebRequest>(delegate(HttpWebRequest request) { Sign(request, remote.Key, false, session); });
                 int wait = ThinkingLevels.Wait(level, remote.Kind == "local" || screen ? Math.Max(180000, CloudWait) : CloudWait);
                 CompletionReply reply;
                 try { reply = Send<CompletionReply>(address, body, wait, listed, sign, parts, ticket); }
@@ -4257,8 +4337,7 @@ namespace CapriDesktop
                     Log(local.Address, -1, lost + ", restarting it on the CPU");
                     // Only a crash keeps her on the CPU after a restart. A garbled reply or a lost graphics card can be one bad moment, like
                     // a game taking the card, so her next start tries the card again (Mirit0, #226).
-                    if (crashed) local.KeepCpu(lost + ", restarting it on the CPU");
-                    local.CpuOnly = true;
+                    local.FallBack(lost + ", restarting it on the CPU", crashed);
                     local.Stop();
                     local.Ensure(LocalPick);
                     return Complete(local.Address, model, messages, tools, calls, parts, limit, ticket, routing, openAiTools, job);
@@ -4368,15 +4447,18 @@ namespace CapriDesktop
             if (named != null) asking.Model = named;
             if (level != ThinkingLevels.Default) ThinkingLevels.Apply(asking, model, level);
             if (pick != null) asking.Extra = pick.Extra;
-            Action<HttpWebRequest> sign = string.IsNullOrEmpty(key) ? null : new Action<HttpWebRequest>(delegate(HttpWebRequest request) { SignServer(request, key); });
+            bool go = IsOpenCodeGo(address);
+            string target = go ? Address("opencode", "/chat/completions") : address + "/v1/chat/completions";
+            string session = go ? (job || routing ? NewOpenCodeSession() : GoSession("provider:" + address, key)) : null;
+            Action<HttpWebRequest> sign = string.IsNullOrEmpty(key) ? null : new Action<HttpWebRequest>(delegate(HttpWebRequest request) { SignServer(request, key, session); });
             CompletionReply reply;
-            try { reply = Send<CompletionReply>(address + "/v1/chat/completions", asking, 180000, listed, sign, parts, ticket, key); }
+            try { reply = Send<CompletionReply>(target, asking, 180000, listed, sign, parts, ticket, key); }
             catch (BrainException error)
             {
                 if (level == ThinkingLevels.Default || pick.Extra != null || !Refused(error)) throw;
                 asking.Effort = null;
                 asking.Thinking = null;
-                reply = Send<CompletionReply>(address + "/v1/chat/completions", asking, 180000, listed, sign, parts, ticket, key);
+                reply = Send<CompletionReply>(target, asking, 180000, listed, sign, parts, ticket, key);
                 TurnedDown(address, "kimi", model, level);
             }
             CompletionChoice choice = reply.Choices != null && reply.Choices.Length > 0 ? reply.Choices[0] : null;
@@ -4386,7 +4468,7 @@ namespace CapriDesktop
                 thinker = thinking;
                 asking.Limit = ReplyLimit(limit + 2048, job || routing);
                 EnsureServer(address, key);
-                reply = Send<CompletionReply>(address + "/v1/chat/completions", asking, 180000, listed, sign, parts, ticket, key);
+                reply = Send<CompletionReply>(target, asking, 180000, listed, sign, parts, ticket, key);
                 choice = reply.Choices != null && reply.Choices.Length > 0 ? reply.Choices[0] : null;
             }
             CompletionMessage cut = choice != null ? choice.Message : null;
@@ -4395,7 +4477,7 @@ namespace CapriDesktop
                 {
                     EnsureServer(address, key);
                     asking.Limit = room;
-                    return Send<CompletionReply>(address + "/v1/chat/completions", asking, Math.Max(180000, room * 150), listed, sign, parts, ticket, key);
+                    return Send<CompletionReply>(target, asking, Math.Max(180000, room * 150), listed, sign, parts, ticket, key);
                 });
             if (routing && Stopped(reply)) return CutShort(Said(reply), Whole(reply), calls);
             return Read(reply, calls, limit > 400);
@@ -4843,7 +4925,7 @@ namespace CapriDesktop
 
         internal void Forget()
         {
-            lock (gate) { history.Clear(); Kept(); }
+            lock (gate) { history.Clear(); ResetGoSession(); Kept(); }
             Attachments.Clear();
         }
 
@@ -5029,6 +5111,9 @@ namespace CapriDesktop
             if (error.StartsWith(DailyLimitStart, StringComparison.Ordinal)) return "OpenAI's daily limit is used. Try later or add credits.";
             if (error.EndsWith(". Open Change her brain and press Forget, then paste it again.", StringComparison.Ordinal)) return "Key rejected. Press Forget, then paste it again.";
             if (error == NotAKey) return "Not a key she knows. Copy the whole key again and paste it.";
+            if (error == OldGoKey) return "Older Go key: use Provider, opencode.ai/inference/go.";
+            if (error == NoGoPlan) return "No OpenCode Go plan. Subscribe at opencode.ai/console/go.";
+            if (error == MissingSession) return "OpenCode Go needs a chat session. Try again.";
             if (error == Unserved) return "Gemini isn't offered here. Open Change for Free key.";
             if (error == NoFreeModels) return "No free OpenRouter models. Try Refresh or Paid.";
             if (error == BusyWatching) return "Too many requests. Wait, or glance less often.";
@@ -5310,7 +5395,8 @@ namespace CapriDesktop
                         string imageJson = Encoding.UTF8.GetString(payload);
                         if (imageJson.IndexOf("\"images\":", StringComparison.Ordinal) >= 0) imageParts = imageJson;
                     }
-                    BrainException problem = Problem(error, sign != null, sending != null ? sending.Kind : null, secret, imageParts);
+                    string kind = request.Headers["x-opencode-session"] != null ? "opencode" : sending == null ? null : sending.Kind;
+                    BrainException problem = Problem(error, sign != null, kind, secret, imageParts);
                     if (sending != null && problem.RetryAt != default(DateTime))
                         lock (gate) { waitingRemote = sending; waitingSource = sending.Source; waiting = problem; }
                     throw problem;
@@ -5336,6 +5422,7 @@ namespace CapriDesktop
             if (url.StartsWith(Anthropic, StringComparison.OrdinalIgnoreCase)) return "anthropic";
             if (url.StartsWith(OpenRouter, StringComparison.OrdinalIgnoreCase)) return "openrouter";
             if (url.StartsWith(Google, StringComparison.OrdinalIgnoreCase)) return "google";
+            if (url.StartsWith(OpenCode, StringComparison.OrdinalIgnoreCase)) return "opencode";
             if (url.StartsWith(OpenAi, StringComparison.OrdinalIgnoreCase)) return "openai";
             if (url.StartsWith(DeepSeek, StringComparison.OrdinalIgnoreCase)) return "deepseek";
             if (url.StartsWith(Nvidia, StringComparison.OrdinalIgnoreCase)) return "nvidia";
@@ -5535,7 +5622,7 @@ namespace CapriDesktop
             Log(url, -1, said);
             bool toolless = (status == 400 || status == 404 || status == 422) && Toolless(said);
             bool code = Cloud.IsCode(secret) && (status == 401 || status == 403) && Regex.IsMatch(said, @"\AThat Capri code (isn't right|was switched off|has expired|has used up its budget)\.\z");
-            string meaning = code ? said : remote && !toolless ? Meaning(status, text, kind == "google", kind == "openai", Cloud.CompanyOf(kind)) : null;
+            string meaning = code ? said : remote && !toolless ? Meaning(status, text, kind == "google", kind == "openai", Cloud.CompanyOf(kind), kind == "opencode") : null;
             // Only a limit that passes gets a wait. Gemini's used-up day, or a request bigger than OpenAI's whole per-minute
             // limit, would fail again after it.
             string limit = meaning ?? Meaning(status, text);
@@ -5604,7 +5691,7 @@ namespace CapriDesktop
 #if CROSS
             if (CleanSecret != null) text = CleanSecret(text);
 #endif
-            string clean = Regex.Replace(BetterModels.RedactXai(text) ?? "", @"CAPR[I\u0131\u0130](?:-[A-Z0-9\u0131\u0130\u017F]{2,12})?(?:-[0-9A-HJKMNP-TV-Z\u017F]{4}){4}|(?:sk-(?:ant|proj|or-v1|svcacct|adm[i\u0131\u0130]n)-|nvap[i\u0131\u0130]-|gsk_|xa[i\u0131\u0130]-|g[i\u0131\u0130]thub_pat_|glpat-)(?=[A-Za-z0-9_\u0131\u0130\u017F-]{0,200}?[0-9])[A-Za-z0-9_\u0131\u0130\u017F-]{16,}|(?:\b|(?<=\\[nrtfb])|(?<=%[0-9A-Fa-f]{2}))(?:nvap[i\u0131\u0130]-|sk-|A[I\u0131\u0130]za|gh[pousr]_|g[i\u0131\u0130]thub_pat_|glpat-|xox[abprse]-|xapp-|(?:sk|rk)_(?:l[i\u0131\u0130]ve|test)_|sk_(?=[A-Za-z0-9\u0131\u0130\u017F]{32}))[A-Za-z0-9_\u0131\u0130\u017F-]+|\b(?:hf|npm)_[A-Za-z0-9\u0131\u0130\u017F]{20,}\b|(?-i:\bAKIA[0-9A-Z]{16}\b)|\bAQ\.[A-Za-z0-9_.\u0131\u0130\u017F-]+|\bBearer\s+[^\s""',}]+|data:image/[\w.+-]{1,64};base64,[A-Za-z0-9+/=]+", "[redacted]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            string clean = Regex.Replace(BetterModels.RedactOpenCode(BetterModels.RedactXai(text)) ?? "", @"CAPR[I\u0131\u0130](?:-[A-Z0-9\u0131\u0130\u017F]{2,12})?(?:-[0-9A-HJKMNP-TV-Z\u017F]{4}){4}|(?:sk-(?:ant|proj|or-v1|svcacct|adm[i\u0131\u0130]n)-|nvap[i\u0131\u0130]-|gsk_|xa[i\u0131\u0130]-|g[i\u0131\u0130]thub_pat_|glpat-)(?=[A-Za-z0-9_\u0131\u0130\u017F-]{0,200}?[0-9])[A-Za-z0-9_\u0131\u0130\u017F-]{16,}|(?:\b|(?<=\\[nrtfb])|(?<=%[0-9A-Fa-f]{2}))(?:nvap[i\u0131\u0130]-|sk-|A[I\u0131\u0130]za|gh[pousr]_|g[i\u0131\u0130]thub_pat_|glpat-|xox[abprse]-|xapp-|(?:sk|rk)_(?:l[i\u0131\u0130]ve|test)_|sk_(?=[A-Za-z0-9\u0131\u0130\u017F]{32}))[A-Za-z0-9_\u0131\u0130\u017F-]+|\b(?:hf|npm)_[A-Za-z0-9\u0131\u0130\u017F]{20,}\b|(?-i:\bAKIA[0-9A-Z]{16}\b)|\bAQ\.[A-Za-z0-9_.\u0131\u0130\u017F-]+|\bBearer\s+[^\s""',}]+|data:image/[\w.+-]{1,64};base64,[A-Za-z0-9+/=]+", "[redacted]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             clean = Regex.Replace(clean, @"(""data""\s*:\s*"")[A-Za-z0-9+/_=-]{32,}("")", "$1[redacted]$2", RegexOptions.IgnoreCase);
             clean = Regex.Replace(clean, @"(://[^/\s:@]*:)[^/\s]+@", "$1[redacted]@");
             // The name is checked for its key word once, from its start, so a long word made of them isn't searched again from each one.
@@ -5663,8 +5750,10 @@ namespace CapriDesktop
             return (named ? company + " rejected the key for my brain" : "The key for my brain was rejected") + ". Open Change her brain and press Forget, then paste it again.";
         }
 
-        internal static string Meaning(int status, string body, bool google = false, bool openai = false, string company = null)
+        internal static string Meaning(int status, string body, bool google = false, bool openai = false, string company = null, bool openCode = false)
         {
+            if (openCode && Regex.IsMatch(body ?? "", @"EntitlementError|OpenCode Go subscription required", RegexOptions.IgnoreCase)) return NoGoPlan;
+            if (openCode && Regex.IsMatch(body ?? "", @"MissingSessionID|missing x-opencode-session", RegexOptions.IgnoreCase)) return MissingSession;
             // Gemini's quota for the day names it, like GenerateRequestsPerDayPerProjectPerModel-FreeTier; a minute's doesn't.
             if (google && status == 429 && Regex.IsMatch(body ?? "", @"PerDay|per[ _-]day\b|daily", RegexOptions.IgnoreCase)) return DailyGone;
             string words = Regex.Replace(body ?? "", @"https?:\\?/\\?/(?:[^\s""'<>\\]|\\/)+", "");
