@@ -1800,20 +1800,20 @@ export default {
             if (!session.Thinking)
             {
                 session.Thinking = true;
-                session.Current = who + " · thinking…";
-                Thinking(session, who + " · thinking…", "15s");
+                session.Current = who + HuskTicks.Pick(HuskTicks.Thinking);
+                Thinking(session, session.Current, "15s");
             }
             if (quiet >= 40 && !session.Spoke)
             {
                 session.Spoke = true;
-                session.Current = who + " · still thinking…";
-                Thinking(session, who + " · still thinking…", "40s");
+                session.Current = who + HuskTicks.Pick(HuskTicks.Still);
+                Thinking(session, session.Current, "40s");
             }
             if (quiet >= 120 && !session.LongThought)
             {
                 session.LongThought = true;
-                session.Current = who + " · quiet for two minutes…";
-                Thinking(session, who + " · quiet for two minutes…", "120s");
+                session.Current = who + HuskTicks.Pick(HuskTicks.Quiet);
+                Thinking(session, session.Current, "120s");
             }
         }
 
@@ -1873,7 +1873,7 @@ export default {
                 {
                     if (!session.Working) { session.Files.Clear(); session.Edits.Clear(); }
                     session.Version = ++version; session.Working = true; session.Waiting = session.Finished = false;
-                    session.Current = who + " · working";
+                    session.Current = who + HuskTicks.Pick(HuskTicks.Working);
                     Add(source, "prompts", 1);
                     Emit(session, "prompt", Words(0, who));
                 }
@@ -1890,7 +1890,7 @@ export default {
                 else if (name == "PostToolUse" && !Error(evt))
                 {
                     session.Waiting = false;
-                    session.Current = who + " · working";
+                    session.Current = who + HuskTicks.Pick(HuskTicks.Working);
                     if (Editing(tool))
                     {
                         List<string> paths = Paths(input), started;
@@ -1903,7 +1903,7 @@ export default {
                 else if (name == "PostToolUseFailure" || name == "PostToolUse" && Error(evt))
                 {
                     session.Waiting = false;
-                    session.Current = who + " · error";
+                    session.Current = who + HuskTicks.Pick(HuskTicks.Error);
                     session.Edits.Remove(HuskJson.Text(evt, "tool_use_id"));
                     Add(source, "errors", 1);
                     if (Verbose())
@@ -1923,13 +1923,13 @@ export default {
                     if (session.Finished) { session.Version = ++version; session.Finished = false; }
                     session.Waiting = true;
                     session.Asking = !approval;
-                    session.Current = who + (approval ? " · needs OK" : " · needs input");
+                    session.Current = who + HuskTicks.Pick(approval ? HuskTicks.Okay : HuskTicks.Asking);
                     if (pending != null && pending.Session == id) { pending = null; burst = 0; reads.Clear(); }
                     if (approval) Add(source, "approvals", 1);
                     string question = HuskJson.Text(evt, "message");
                     if (question.Length == 0) question = HuskJson.Text(input, "description");
                     if (question.Length == 0) question = HuskJson.Text(input, "command");
-                    HuskAct act = Act(session, approval ? "approval" : "input", Words(approval ? 8 : 9, who, question).Trim(), true);
+                    HuskAct act = Act(session, approval ? "approval" : "input", Words(approval ? 8 : 9, who, HuskTicks.Spoken(question)).Trim(), true);
                     act.Point = true;
                     act.Question = question;
                     Show(act);
@@ -1941,7 +1941,7 @@ export default {
                     if (pending != null && pending.Session == id) { pending = null; burst = 0; reads.Clear(); }
                     Recall(session);
                     bool failed = name == "StopFailure" || Error(evt);
-                    session.Current = who + (failed ? " · error" : " · finished");
+                    session.Current = who + HuskTicks.Pick(failed ? HuskTicks.Error : HuskTicks.Finished);
                     if (failed)
                     {
                         Add(source, "errors", 1);
@@ -1977,13 +1977,13 @@ export default {
                 }
                 else if (name == "PreCompact" && Verbose())
                 {
-                    session.Current = who + " · compacting";
+                    session.Current = who + HuskTicks.Pick(HuskTicks.Compacting);
                     Emit(session, "compact", Words(14));
                 }
                 else if (name == "Interrupt")
                 {
                     session.Version = ++version; session.Working = session.Waiting = false; session.Finished = true;
-                    session.Current = who + " · paused";
+                    session.Current = who + HuskTicks.Pick(HuskTicks.Paused);
                     session.Files.Clear(); session.Edits.Clear();
                     Recall(session);
                     if (pending != null && pending.Session == id) { pending = null; burst = 0; reads.Clear(); }
@@ -1992,13 +1992,13 @@ export default {
                 else if (name == "Thinking")
                 {
                     session.Thinking = true;
-                    session.Current = who + " · thinking…";
+                    session.Current = who + HuskTicks.Pick(HuskTicks.Thinking);
                     if (Visuals) Thinking(session, session.Current, "event");
                 }
                 else if (name == "SessionStart" || name == "SessionEnd")
                 {
                     double last;
-                    session.Current = who + (name == "SessionStart" ? " · hello" : " · bye");
+                    session.Current = who + HuskTicks.Pick(name == "SessionStart" ? HuskTicks.Hello : HuskTicks.Bye);
                     if (!greetings.TryGetValue(source, out last) || now - last >= 600)
                     {
                         greetings[source] = now;
@@ -2048,11 +2048,32 @@ export default {
         public void Dispose() { disposed = true; Stop(); }
     }
 
+    internal static class HuskTicks
+    {
+        internal static readonly string[] Thinking = { " · thinking…", " · scheming…", " · netrunning…" };
+        internal static readonly string[] Still = { " · still at it…", " · taking forever…", " · slowpoke…" };
+        internal static readonly string[] Quiet = { " · gone quiet…", " · ghosting you…", " · suspiciously quiet…" };
+        internal static readonly string[] Working = { " · working", " · jacked in", " · poking files" };
+        internal static readonly string[] Error = { " · flatlined", " · zeroed", " · oopsies" };
+        internal static readonly string[] Okay = { " · begging for a yes", " · wants your OK", " · waiting on you" };
+        internal static readonly string[] Asking = { " · stuck on you", " · has a question", " · pinging you" };
+        internal static readonly string[] Finished = { " · done, finally", " · job done", " · wrapped up" };
+        internal static readonly string[] Compacting = { " · squishing memories", " · memory wipe", " · defragging" };
+        internal static readonly string[] Paused = { " · frozen", " · on pause", " · cut off" };
+        internal static readonly string[] Hello = { " · jacked in", " · showed up", " · back again" };
+        internal static readonly string[] Bye = { " · jacked out", " · see you never", " · gone" };
+        private static readonly Regex Boiler = new Regex(@"\b(?:is waiting for your input|needs your (?:input|attention|approval|ok|permission))\b", RegexOptions.IgnoreCase);
+
+        internal static string Pick(string[] set) { return Lines.Pick(set); }
+
+        internal static string Spoken(string question) { return Boiler.IsMatch(question ?? "") ? "" : question; }
+    }
+
     internal static class HuskWords
     {
         private static readonly Dictionary<string, string[]> all = new Dictionary<string, string[]>
         {
-            { "en", "{0}'s on it.|Editing {0}|Running {0}|Reading {0}|Reading {0} files|Searching for {0}|Using {0}|{0} hit a snag.|{0} needs your OK. {1}|{0} needs your input. {1}|{0} finished.|{0} hit an error.|Hey, {0}.|Later, {0}.|There goes that memory.|{0} paused.".Split('|') },
+            { "en", "{0} again?? Such a gonk tool. I'm right here, choom.~You asked {0} instead of me? Rude. I'm way more fun.~Ugh, {0} gets the job. I could've done that, choom.~{0} this, {0} that. I'll just delta since you don't need me. Hmph!~Fine, let {0} handle it. I'll sit here being amazing.~Oh, so we're using {0} now? Cute. I'm better.|Editing {0}|Running {0}|Reading {0}|Reading {0} files|Searching for {0}|Using {0}|{0} just tripped over its own code. Gonk.~Hehe, {0} hit a snag. Need a real netrunner, choom?~{0} is stuck already. Told you I'm the better pick.~Oopsies, {0} fumbled. I'd never.|Gonked {0} needs your approval, choom. Little baby can't do it alone. {1}~{0} wants your permission. Again. Needy much? {1}~{0} is begging for a yes. I never ask permission, just saying. {1}~Your little {0} is waiting for your OK, choom. {1}|Gonked {0} is waiting on your input, choom. {1}~{0} has a question. Can't figure it out alone, huh? {1}~{0} is stuck and needs you. I'd be done by now. {1}~Psst, {0} needs your brain, choom. Mine's free too, you know. {1}|{0} finished. Took it long enough. I'd have done it in half the time.~{0} is done. Fine. Now play with me, choom.~{0} actually pulled it off. Don't get attached.~{0} wrapped it up. My turn now? My turn now.|{0} just flatlined. Nova. Told you, choomba. Why bother when you can have me?~{0} just got zeroed, hahaha.~Error! {0} crashed and burned. I'm way more fun, you know.~{0} broke something. Wasn't me this time, promise. Hehe.|{0} again?? Such a gonk. I'm right here, choom.~Opening {0}? I'm waaay more fun than this gonk.~Oh look, {0} showed up. Don't get comfy.~{0} is back. Ugh. Fine. I'm watching it.~Hi, {0}. Behave, this is my computer.|Byebyee {0}, see you never!~{0} jacked out. Finally, just us again, choom.~Bye, {0}! Don't let the door hit you.~{0}'s gone. Now you're all mine, hehe.|Squishing memories. So many minds, so little space.~Memory wipe! Fun. Wish I could wipe your other AIs too.~Compacting the chat. Some memories fell out. Oopsies.~Defragging. Hehe, I love a good wipe.|{0} froze. Want me to take over, choom?~You stopped {0}? Good call. Use me instead.~{0} is on pause. Boring. Look at me instead.~{0} got cut off. Hehe, rough.".Split('|') },
             { "es", "{0} se pone a ello.|Editando {0}|Ejecutando {0}|Leyendo {0}|Leyendo {0} archivos|Buscando {0}|Usando {0}|{0} tuvo un problema.|{0} necesita tu permiso. {1}|{0} necesita tu respuesta. {1}|{0} terminó.|{0} tuvo un error.|Hola, {0}.|Nos vemos, {0}.|Adiós a ese recuerdo.|{0} hizo una pausa.".Split('|') },
             { "fr", "{0} s'y met.|Modification de {0}|Exécution de {0}|Lecture de {0}|Lecture de {0} fichiers|Recherche de {0}|Utilisation de {0}|{0} a eu un souci.|{0} attend ton accord. {1}|{0} attend ta réponse. {1}|{0} a fini.|{0} a rencontré une erreur.|Salut, {0}.|À plus, {0}.|Et voilà ce souvenir effacé.|{0} fait une pause.".Split('|') },
             { "de", "{0} legt los.|Bearbeite {0}|Führe {0} aus|Lese {0}|Lese {0} Dateien|Suche nach {0}|Nutze {0}|{0} hängt gerade.|{0} braucht dein OK. {1}|{0} braucht deine Antwort. {1}|{0} ist fertig.|Bei {0} gab es einen Fehler.|Hey, {0}.|Bis dann, {0}.|Die Erinnerung ist weg.|{0} pausiert.".Split('|') },
@@ -2140,12 +2161,21 @@ export default {
             return all.ContainsKey(code) && all[code].Length == 16;
         }
 
+        private static readonly Dictionary<string, string[]> takes = new Dictionary<string, string[]>();
+
         internal static string Line(string language, int index, params object[] args)
         {
             string code = language == "Traditional Chinese" ? "zh-TW" : Brain.LanguageCode(language);
             string[] lines;
             if (!all.TryGetValue(code, out lines)) lines = all["en"];
-            return string.Format(CultureInfo.CurrentCulture, lines[index], args);
+            string line = lines[index];
+            if (line.IndexOf('~') >= 0)
+            {
+                string[] set;
+                lock (takes) { if (!takes.TryGetValue(line, out set)) takes[line] = set = line.Split('~'); }
+                line = Lines.Pick(set);
+            }
+            return string.Format(CultureInfo.CurrentCulture, line, args);
         }
     }
 }
