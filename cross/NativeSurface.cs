@@ -88,7 +88,7 @@ namespace CapriDesktop
             string output = target?.Output.Name ?? window.Screens.ScreenFromPoint(new PixelPoint(
                 position.X + (int)(window.Bounds.Width * window.DesktopScaling / 2),
                 position.Y + (int)(window.Bounds.Height * window.DesktopScaling / 2)))?.DisplayName;
-            Volatile.Write(ref binding.pendingMove, new MoveRequest(position, screens, output, state.LayoutId, Interlocked.Read(ref binding.moveGeneration), sequence, sourceAt, window is Bubble ? replySize : null));
+            Volatile.Write(ref binding.pendingMove, new MoveRequest(position, screens, output, state.LayoutId, Interlocked.Read(ref binding.moveGeneration), sequence, sourceAt, window is Bubble || window is BubbleChat ? replySize : null));
             if (window.IsVisible && binding.worker.IsCompleted) binding.Start();
             if (binding.wake.CurrentCount == 0) binding.wake.Release();
             return true;

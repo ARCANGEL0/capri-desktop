@@ -1426,7 +1426,7 @@ namespace CapriDesktop
                 if (settled < 0) settled = now;
                 if (now - settled < 0.3) return false;
                 if (pet.Talk.Shown != "Just vibing, choom.") throw new Exception("Her reply showed wrong: " + pet.Talk.Shown);
-                Bubble bubble = pet.Talk.Bubble;
+                var bubble = pet.Talk.Bubble;
                 if (bubble.Position.Y + (int)Math.Round(bubble.Height * bubble.DesktopScaling) > pet.Head.Y + 2) throw new Exception("Her bubble covered her head.");
                 if (!pet.Talk.Pill.IsVisible) throw new Exception("The pencil and mic pill didn't show under her while she talked.");
                 Snap(pet.Talk.Face, "talk.png");

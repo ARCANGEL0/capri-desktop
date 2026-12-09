@@ -846,7 +846,7 @@ namespace CapriDesktop
     {
         internal const double LettersPerSecond = 28;
         private const double MouthRate = 12;
-        internal readonly Bubble Bubble = new Bubble();
+        internal readonly BubbleChat Bubble = new BubbleChat();
         internal readonly Typer Typer = new Typer();
         internal readonly Pill Pill = new Pill();
         private readonly Pet pet;
