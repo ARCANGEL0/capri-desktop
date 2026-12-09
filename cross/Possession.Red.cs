@@ -155,10 +155,10 @@ namespace CapriDesktop
         private void Band(DrawingContext context, Rect at, List<Rect> covers, long age, int frame)
         {
             if (age < 240 || age > Life - 40) return;
-            double width = Math.Min(at.Width * 0.25, at.Height * 0.31 * FaceBand.Wide / FaceBand.High);
-            width = Math.Min(Math.Max(width, 70), Math.Min(240, at.Width * 0.6));
+            double width = Math.Min(at.Width * 0.16, at.Height * 0.2 * FaceBand.Wide / FaceBand.High);
+            width = Math.Min(Math.Max(width, 60), Math.Min(165, at.Width * 0.5));
             double height = width * FaceBand.High / FaceBand.Wide;
-            if (width < 50 || height > at.Height) return;
+            if (width < 40 || height > at.Height) return;
             Point centre = new Point(at.X + at.Width / 2, at.Y + at.Height / 2);
             if (Covered(new Rect(centre.X - width / 2, centre.Y - height / 2, width, height), covers)) return;
 
@@ -171,7 +171,7 @@ namespace CapriDesktop
             if (age > 1150 && age < 1290) open = Math.Max(0.07, Math.Abs(age - 1220) / 70.0);
             if (age > 1880 && age < 2020) open = Math.Max(0.07, Math.Abs(age - 1950) / 70.0);
 
-            FaceBand.Draw(context, centre, width, 0, 0, glitch, alpha, open, open, new Point(), frame);
+            FaceBand.Draw(context, centre, width, glitch, alpha, open, frame);
         }
     }
 }
