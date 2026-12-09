@@ -20,10 +20,11 @@ namespace CapriDesktop
         internal bool Listening, Thinking, Speaking;
         internal double Level;
         internal string Caption;
+        internal int Mouth = -1;
         internal TimeSpan Elapsed;
     }
 
-    internal sealed class HoloCallCanvas : Control
+    internal sealed partial class HoloCallCanvas : Control
     {
         internal const double Wide = 376, Tall = 446;
         private const double FaceX = 0.31, FaceY = 0.47, Zoom = 1.12, Lean = 0.035, Narrow = 0.035;
@@ -99,6 +100,7 @@ namespace CapriDesktop
 
         internal static void Load()
         {
+            LoadLive();
             if (loading != null) return;
             loading = Task.Run(() =>
             {
@@ -182,12 +184,13 @@ namespace CapriDesktop
             bool talking = View.Speaking && (next == HoloCallPose.Speaking || shown == HoloCallPose.Speaking);
             bool pondering = next == HoloCallPose.Thinking || shown == HoloCallPose.Thinking;
             if (next != shown && pondering) { fadeFrom = shown; fadeAt = now; }
-            else if (next != shown && !talking) { glitchLeft = 4; glitchSeed = Environment.TickCount; tearUntil = now + 0.16; tearY = Between(0.3, 0.6); }
+            else if (next != shown && !talking && puppet == null) { glitchLeft = 4; glitchSeed = Environment.TickCount; tearUntil = now + 0.16; tearY = Between(0.3, 0.6); }
             else if (glitchLeft > 0) glitchLeft--;
             think += ((View.Thinking ? 1 : 0) - think) * 0.06;
             if (View.Thinking) { tearUntil = -1; glitchLeft = 0; }
             if (!introDone) glitchLeft = 0;
             shown = next;
+            Live(now);
             InvalidateVisual();
         }
 
@@ -346,9 +349,9 @@ namespace CapriDesktop
             context.DrawText(hang, new Point(end.X + (end.Width - hang.Width) / 2, end.Y + (end.Height - hang.Height) / 2));
         }
 
-        private Rect Alive(Size source)
+        private Rect Alive(Size source, double focusX = FaceX, double focusY = FaceY, double zoom = Zoom)
         {
-            Rect at = Cover(source, Frame, FaceX, FaceY, Zoom);
+            Rect at = Cover(source, Frame, focusX, focusY, zoom);
             double t = Time, breathe = 1 + 0.014 * Math.Sin(t * Math.PI * 2 / 4.2) + 0.006 * Math.Sin(t * 1.7) + 0.035 * level;
             double dx = 2.2 * Math.Sin(t * Math.PI * 2 / 7.3) + 5 * look, dy = 1.6 * Math.Sin(t * Math.PI * 2 / 4.2 + 0.6) + 0.6 * Math.Sin(t * 2.9);
             if (View.Speaking) { dy += 1.4 * Math.Sin(t * 9.5); dx += 0.8 * Math.Sin(t * 6.1); }
@@ -365,6 +368,8 @@ namespace CapriDesktop
 
         private void DrawFace(DrawingContext context)
         {
+            if (puppet != null) { DrawPuppetIntro(context); return; }
+            if (rig.Count < RigParts.Length && rigLoading != null && !rigLoading.IsCompleted) { context.FillRectangle(new SolidColorBrush(Color.FromArgb(235, Hollow.R, Hollow.G, Hollow.B)), Frame); return; }
             double opening = Time - OpenedAt, share = introDone ? 0 : Math.Clamp((IntroSeconds - opening) / IntroFade, 0, 1);
             if (share < 1) DrawLiveFace(context, 1 - share);
             if (share <= 0) return;
@@ -377,13 +382,18 @@ namespace CapriDesktop
 
         private void DrawLiveFace(DrawingContext context, double alpha)
         {
-            if (!faces.TryGetValue(shown, out Bitmap face) && !faces.TryGetValue(HoloCallPose.Idle, out face)) return;
-            Rect at = Alive(face.Size);
+            bool feed = LiveFace(out Bitmap face, out Bitmap previous, out double fade);
+            if (!feed)
+            {
+                if (!faces.TryGetValue(shown, out face) && !faces.TryGetValue(HoloCallPose.Idle, out face)) return;
+                fade = fadeAt < 0 ? 1 : Math.Clamp((Time - fadeAt) / 0.45, 0, 1);
+                faces.TryGetValue(fadeFrom, out previous);
+            }
+            Rect at = feed ? Alive(face.Size, 0.5, 0.5, LiveZoom) : Alive(face.Size);
             bool flicker = Time < flickerUntil;
-            double fade = fadeAt < 0 ? 1 : Math.Clamp((Time - fadeAt) / 0.45, 0, 1);
             using (context.PushOpacity(alpha * (flicker ? 0.78 : 0.96 + 0.04 * Math.Sin(Time * 23))))
             {
-                if (fade < 1 && faces.TryGetValue(fadeFrom, out Bitmap previous)) context.DrawImage(previous, new Rect(previous.Size), at);
+                if (fade < 1 && previous != null) context.DrawImage(previous, new Rect(previous.Size), at);
                 using (context.PushOpacity(fade)) context.DrawImage(face, new Rect(face.Size), at);
                 if (flicker)
                 {
