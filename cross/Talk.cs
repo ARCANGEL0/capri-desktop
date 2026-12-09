@@ -416,7 +416,7 @@ namespace CapriDesktop
             Rect body = Body(s);
             double mid = Math.Floor(Measure(s).Width / 2);
             double edge = EdgeWidth(s);
-            double left = part == 1 ? body.Left + edge : mid;
+            double left = part == 1 ? body.Left + SpineWide(s) + Math.Round(2 * s) + edge : mid;
             double right = part == 1 ? mid : body.Right - edge;
             double wide = part == 1 ? Math.Round(12.5 * s) : Pitch(s) * 4 + Square(s);
             double gap = Math.Round(4 * s);
@@ -456,7 +456,7 @@ namespace CapriDesktop
                 Rect strip = new Rect(0, tops[i], width, tall[i]);
                 using (context.PushClip(strip))
                 using (context.PushTransform(Matrix.CreateTranslation(shifts[i], 0))) Clean(context, s, hover, chatting, muted, level);
-                Color tint = i % 2 == 0 ? BubbleLook.Pink : BubbleLook.Cyan;
+                Color tint = i % 2 == 0 ? HerPink : HerGreen;
                 IBrush wash = new SolidColorBrush(Color.FromArgb((byte)(96 * amount), tint.R, tint.G, tint.B));
                 foreach (Rect plate in chatting ? new[] { Body(s), MicBody(s) } : new[] { Body(s) })
                 {
@@ -466,60 +466,73 @@ namespace CapriDesktop
             }
         }
 
+        private static readonly Color HerPink = Color.FromRgb(248, 0, 80), HerGreen = Color.FromRgb(0, 248, 104), HerInk = Color.FromRgb(255, 120, 168), HerGlass = Color.FromRgb(30, 8, 42);
+
+        private static double SpineWide(double s) { return Math.Max(4, Math.Round(7 * s)); }
+
         private static void Clean(DrawingContext context, double s, int hover, bool chatting, bool muted, int level)
         {
             Rect body = Body(s);
-            double mid = Math.Floor(Measure(s).Width / 2);
-            Rect lit = hover == 1 ? new Rect(body.Left, body.Top, mid - body.Left, body.Height) : hover == 2 ? new Rect(mid, body.Top, body.Right - mid, body.Height) : new Rect();
-            Plate(context, body, s, lit, BubbleLook.Pink, BubbleLook.Cyan);
-            // A slanted seam where the two halves' hit areas meet.
-            context.DrawLine(new Pen(new SolidColorBrush(MainframeTheme.Tint("#424856")), Math.Max(1, Math.Round(s))), new Point(mid + 1.5 * s, body.Top + 10 * s), new Point(mid - 1.5 * s, body.Bottom - 10 * s));
-            // Her glitch, like her mini player on Windows: slivers of the edge torn loose, cyan at the top right and pink at the bottom left.
-            double sliver = Math.Max(1, Math.Round(s));
-            context.FillRectangle(new SolidColorBrush(Color.FromArgb(220, BubbleLook.Cyan.R, BubbleLook.Cyan.G, BubbleLook.Cyan.B)), new Rect(body.Right - Math.Round(32 * s), body.Top - Math.Round(2 * s), Math.Round(15 * s), sliver));
-            context.FillRectangle(new SolidColorBrush(Color.FromArgb(220, BubbleLook.Pink.R, BubbleLook.Pink.G, BubbleLook.Pink.B)), new Rect(body.Left + Math.Round(12 * s), body.Bottom + Math.Round(2 * s) - sliver, Math.Round(11 * s), sliver));
-            Color wash = Mix(Fill, BubbleLook.Cyan, WashAlpha);
+            double mid = Math.Floor(Measure(s).Width / 2), lead = body.Left + SpineWide(s) + Math.Round(2 * s);
+            Rect lit = hover == 1 ? new Rect(lead, body.Top, mid - lead, body.Height) : hover == 2 ? new Rect(mid, body.Top, body.Right - mid, body.Height) : new Rect();
+            Frame(context, body, s, SpineWide(s), lit, HerPink);
+            context.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(150, HerPink.R, HerPink.G, HerPink.B)), Math.Max(1, Math.Round(s))), new Point(mid + 1.5 * s, body.Top + 10 * s), new Point(mid - 1.5 * s, body.Bottom - 10 * s));
+            Color wash = Mix(HerGlass, HerGreen, WashAlpha);
             string talk = Label(2, chatting, muted);
             Rect[] pencil = Layout(s, 1, "TYPE"), wave = Layout(s, 2, talk);
-            Pencil(context, pencil[0].Center, 0.9 * s, hover == 1 ? BubbleLook.Cyan : Idle, hover == 1 ? wash : Fill);
-            Words(context, "TYPE", s, pencil[1], hover == 1 ? BubbleLook.Cyan : Caption);
-            Meter(context, wave[0], s, chatting, muted, level, hover == 2 || chatting ? BubbleLook.Cyan : Idle);
-            Words(context, talk, s, wave[1], chatting && muted ? BubbleLook.Red : hover == 2 || chatting ? BubbleLook.Cyan : Caption);
+            Pencil(context, pencil[0].Center, 0.9 * s, hover == 1 ? HerGreen : HerInk, hover == 1 ? wash : HerGlass);
+            Words(context, "TYPE", s, pencil[1], hover == 1 ? HerGreen : HerInk);
+            Meter(context, wave[0], s, chatting, muted, level, hover == 2 || chatting ? HerGreen : HerInk);
+            Words(context, talk, s, wave[1], chatting && muted ? HerPink : hover == 2 || chatting ? HerGreen : HerInk);
             if (!chatting) return;
             Rect mic = MicBody(s);
-            Color edge = muted ? BubbleLook.Red : BubbleLook.Cyan;
-            Plate(context, mic, s, hover == 3 ? mic : new Rect(), edge, edge);
-            Mic(context, mic.Center, s, hover == 3 ? BubbleLook.Cyan : muted ? BubbleLook.Dim : Idle, muted, hover == 3 ? wash : Fill);
+            Frame(context, mic, s, Math.Max(3, Math.Round(4 * s)), hover == 3 ? mic : new Rect(), muted ? HerPink : HerGreen);
+            Mic(context, new Point(mic.Center.X + Math.Round(2 * s), mic.Center.Y), s, hover == 3 ? HerGreen : HerInk, muted, hover == 3 ? wash : HerGlass);
         }
 
-        // A plate with cut corners: a soft glow, the black fill with faint scan lines, a cyan wash where it's hovered, and a neon
-        // edge from one colour to the other, inside the box so its straight edges land on whole pixels.
-        private static void Plate(DrawingContext context, Rect box, double s, Rect lit, Color from, Color to)
+        private static void Frame(DrawingContext context, Rect box, double s, double spineWide, Rect lit, Color rim)
         {
-            double cut = Cut(s), edge = EdgeWidth(s), margin = Math.Round(3 * s), middle = box.Top + box.Height / 2;
-            double x0 = box.Left - margin - 1, x1 = box.Right + margin + 1;
-            Geometry outline = Look.Plate(box, cut, -1, middle, 0, true);
-            context.DrawGeometry(null, new Pen(Gradient(x0, x1, from, to, 34), margin * 2), outline);
-            context.DrawGeometry(null, new Pen(Gradient(x0, x1, from, to, 70), margin), outline);
-            context.DrawGeometry(new SolidColorBrush(Fill), null, outline);
-            using (context.PushGeometryClip(outline))
+            double gap = Math.Round(2 * s), notch = Math.Round(2 * s), bevel = Math.Round(3 * s), cut = Cut(s), step = Math.Round(2.5 * s), edge = EdgeWidth(s);
+            Rect sheet = new Rect(box.Left + spineWide + gap, box.Top, box.Width - spineWide - gap, box.Height);
+            Geometry spine = Polygon(new[] { new Point(box.Left, box.Top + notch), new Point(box.Left + spineWide * 0.35, box.Top + notch), new Point(box.Left + spineWide * 0.35 + notch, box.Top), new Point(box.Left + spineWide, box.Top), new Point(box.Left + spineWide, box.Bottom), new Point(box.Left + bevel, box.Bottom), new Point(box.Left, box.Bottom - bevel) });
+            Geometry glass = Glass(sheet, cut, step, 0);
+            using (context.PushTransform(Matrix.CreateTranslation(Math.Round(s), Math.Round(1.5 * s))))
             {
-                double line = Math.Max(1, Math.Round(s));
-                Pen scan = new Pen(new SolidColorBrush(Color.FromArgb(9, 255, 255, 255)), line);
-                for (double row = box.Top; row < box.Bottom; row += Math.Max(3, Math.Round(3 * s))) context.DrawLine(scan, new Point(box.Left, row + line / 2), new Point(box.Right, row + line / 2));
-                if (lit.Width > 0) context.FillRectangle(new SolidColorBrush(Color.FromArgb(WashAlpha, BubbleLook.Cyan.R, BubbleLook.Cyan.G, BubbleLook.Cyan.B)), lit);
+                IBrush shade = new SolidColorBrush(Color.FromArgb(120, 0, 0, 0));
+                context.DrawGeometry(shade, null, spine);
+                context.DrawGeometry(shade, null, glass);
             }
-            double inset = edge / 2;
-            Geometry rim = Look.Plate(new Rect(box.Left + inset, box.Top + inset, box.Width - edge, box.Height - edge), cut - inset * 0.586, -1, middle, 0, true);
-            context.DrawGeometry(null, new Pen(Gradient(x0, x1, from, to, 255), edge), rim);
+            context.DrawGeometry(new SolidColorBrush(Color.FromArgb(243, HerPink.R, HerPink.G, HerPink.B)), null, spine);
+            context.DrawGeometry(BubbleChat.Grain, null, spine);
+            context.FillRectangle(new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)), new Rect(box.Left + Math.Round(1.5 * s), Math.Round(box.Top + box.Height * 0.62), Math.Max(1, spineWide - Math.Round(3 * s)), Math.Max(1, Math.Round(s))));
+            context.DrawGeometry(new SolidColorBrush(Color.FromArgb(240, HerGlass.R, HerGlass.G, HerGlass.B)), null, glass);
+            using (context.PushGeometryClip(glass))
+            {
+                context.FillRectangle(BubbleChat.Grain, sheet);
+                double line = Math.Max(1, Math.Round(s));
+                Pen scan = new Pen(new SolidColorBrush(Color.FromArgb(10, 255, 255, 255)), line);
+                for (double row = sheet.Top; row < sheet.Bottom; row += Math.Max(3, Math.Round(3 * s))) context.DrawLine(scan, new Point(sheet.Left, row + line / 2), new Point(sheet.Right, row + line / 2));
+                if (lit.Width > 0) context.FillRectangle(new SolidColorBrush(Color.FromArgb(WashAlpha, HerGreen.R, HerGreen.G, HerGreen.B)), lit);
+            }
+            context.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb(225, rim.R, rim.G, rim.B)), edge), Glass(sheet, cut, step, edge / 2));
         }
 
-        private static IBrush Gradient(double x0, double x1, Color from, Color to, byte alpha)
+        private static Geometry Glass(Rect box, double cut, double step, double inset)
         {
-            LinearGradientBrush brush = new LinearGradientBrush { StartPoint = new RelativePoint(x0, 0, RelativeUnit.Absolute), EndPoint = new RelativePoint(x1, 0, RelativeUnit.Absolute) };
-            brush.GradientStops.Add(new GradientStop(Color.FromArgb(alpha, from.R, from.G, from.B), 0));
-            brush.GradientStops.Add(new GradientStop(Color.FromArgb(alpha, to.R, to.G, to.B), 1));
-            return brush;
+            double l = box.Left + inset, t = box.Top + inset, r = box.Right - inset, b = box.Bottom - inset, knee = box.Top + box.Height * 0.62;
+            return Polygon(new[] { new Point(l, t), new Point(r - cut, t), new Point(r, t + cut), new Point(r, knee), new Point(r - step, knee + step), new Point(r - step, b), new Point(l, b) });
+        }
+
+        private static Geometry Polygon(Point[] points)
+        {
+            StreamGeometry path = new StreamGeometry();
+            using (StreamGeometryContext shape = path.Open())
+            {
+                shape.BeginFigure(points[0], true);
+                for (int i = 1; i < points.Length; i++) shape.LineTo(points[i]);
+                shape.EndFigure(true);
+            }
+            return path;
         }
 
         private static Color Mix(Color under, Color over, int alpha)
@@ -756,7 +769,7 @@ namespace CapriDesktop
 
     internal sealed class Pill : PassiveWindow
     {
-        internal const double Wide = 100;
+        internal const double Wide = 112;
         internal const double Tall = 40;
         internal event Action Typing;
         internal event Action Voice;

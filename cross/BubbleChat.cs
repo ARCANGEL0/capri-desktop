@@ -25,10 +25,10 @@ namespace CapriDesktop
         private static readonly Color Green = Color.FromRgb(0, 248, 104);
         private static readonly Color Ink = Color.FromRgb(255, 120, 168);
         private static readonly Color Name = Color.FromRgb(255, 40, 110);
-        private static readonly Color Faint = Color.FromArgb(215, 176, 146, 255);
+        private static readonly Color Faint = Color.FromArgb(235, 0, 248, 104);
         private static double PageWidth => (NativeEditorArt.SheetWaist - NativeEditorArt.SheetLeft - 14) * Art;
         private static IBrush grain;
-        private static IBrush Grain => grain ??= MakeGrain();
+        internal static IBrush Grain => grain ??= MakeGrain();
 
         internal readonly Sheet Sheet = new Sheet();
         internal event Action Dismissed;
@@ -41,7 +41,8 @@ namespace CapriDesktop
         private readonly List<double> revealAt = new List<double>();
         private List<(int Start, int Length)> lines = new List<(int Start, int Length)> { (0, 0) };
         private NativeEditorMotion motion = new NativeEditorMotion();
-        private string text = "", heard = "";
+        private List<string> heardRows = new List<string> { "" };
+        private string text = "";
         private double display, goal, body, target, previous, placedAt;
         private int firstLine;
         private bool shown;
@@ -57,7 +58,7 @@ namespace CapriDesktop
             root.Children.Add(page);
             Content = root;
             Width = Math.Ceiling(NativeEditorArt.Wide * Art);
-            body = target = BodyFor(1);
+            body = target = BodyFor(1, 1);
             PointerReleased += (_, e) => { if (e.InitialPressMouseButton == MouseButton.Left) Dismissed?.Invoke(); };
             Look.HideOnClose(this, delegate { if (Dismissed != null) Dismissed(); else Hide(); });
             ticks.Tick += (_, _) => Tick();
@@ -80,7 +81,7 @@ namespace CapriDesktop
             {
                 bool up = tall <= roomAbove || roomAbove >= roomBelow;
                 int left = Math.Max(area.X, Math.Min(area.Right - wide, head.X - (int)(wide * 0.6)));
-                return (new PixelPoint(left, up ? head.Y - tall + (int)(6 * scale) : feet.Y + (int)(4 * scale)), up);
+                return (new PixelPoint(left, up ? head.Y - tall + (int)(6 * scale) : feet.Y + (int)((Pill.Tall + 6) * scale)), up);
             });
         }
 
@@ -110,7 +111,7 @@ namespace CapriDesktop
                 display = 0;
                 text = "";
                 firstLine = 0;
-                body = target = BodyFor(1);
+                body = target = BodyFor(1, 1);
                 StartTicks();
             }
             else if (motion.Leaving)
@@ -165,7 +166,7 @@ namespace CapriDesktop
             page.InvalidateVisual();
         }
 
-        private static double BodyFor(int count) => (PadTop + LineHigh + YouGap + count * LineHigh + PadBottom) / Art + 14;
+        private static double BodyFor(int you, int count) => (PadTop + you * LineHigh + YouGap + count * LineHigh + PadBottom) / Art + 14;
 
         private static double FrameHeight(double bodyArt) => (NativeEditorArt.Crown - NativeEditorArt.Top - Lift + bodyArt + 24.5) * Art;
 
@@ -183,8 +184,9 @@ namespace CapriDesktop
             string full = speaker + reply;
             goal = speaker.Length + (Sheet.Thinking ? 0 : Math.Clamp(Sheet.Revealed, 0, reply.Length));
             int columns = Math.Max(8, (int)Math.Floor((PageWidth - PadSide * 2) / Look.CharWidth(TextSize)));
-            heard = "> you: " + (Sheet.Heard ?? "").Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
-            if (Look.Cells(heard) > columns) heard = Look.Cut(heard, columns - 3) + "...";
+            string heard = "> you: " + (Sheet.Heard ?? "").Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
+            var rows = new List<string>();
+            foreach (var (start, length) in Wrap(heard, columns)) rows.Add(heard.Substring(start, length));
             if (full != text)
             {
                 int same = 0;
@@ -194,14 +196,17 @@ namespace CapriDesktop
                 text = full;
                 lines = Wrap(text, columns);
             }
-            double room = Math.Min(area.Height / scale * 0.6, space) - FrameHeight(14) - (PadTop + LineHigh + YouGap + PadBottom);
+            double room = Math.Min(area.Height / scale * 0.6, space) - FrameHeight(14) - (PadTop + YouGap + PadBottom);
+            int you = Math.Max(1, Math.Min(rows.Count, (int)Math.Floor(room / LineHigh) - 1));
+            heardRows = rows.GetRange(rows.Count - you, you);
+            room -= you * LineHigh;
             int fits = Math.Max(1, (int)Math.Floor(room / LineHigh));
             int want = Math.Min((int)goal, (int)display + 1);
             int visible = want <= 0 ? 1 : LineOf(want - 1) + 1;
             int shownLines = Math.Min(visible, fits);
             firstLine = visible - shownLines;
-            target = BodyFor(shownLines);
-            int capacity = Math.Max(1, (int)Math.Floor(((body - 14) * Art - PadTop - LineHigh - YouGap - PadBottom) / LineHigh + 0.02));
+            target = BodyFor(you, shownLines);
+            int capacity = Math.Max(1, (int)Math.Floor(((body - 14) * Art - PadTop - you * LineHigh - YouGap - PadBottom) / LineHigh + 0.02));
             int lastLine = firstLine + capacity;
             double limit = lastLine < lines.Count ? lines[lastLine].Start : text.Length;
             bool ready = motion.Stage == NativeEditorMotion.Phase.Open || (motion.Stage == NativeEditorMotion.Phase.Opening && motion.Frame >= 40);
@@ -244,8 +249,12 @@ namespace CapriDesktop
             bool untyping = motion.Stage == NativeEditorMotion.Phase.Untyping;
             int speaker = CapriDesktop.Sheet.Speaker.Length, count = Math.Min((int)display, text.Length), bucket = (int)(now * 24);
             double y = PadTop;
-            c.DrawText(Look.Text(heard, Look.Italic, TextSize, Faint), new Point(PadSide, y));
-            y += LineHigh + YouGap;
+            foreach (string row in heardRows)
+            {
+                c.DrawText(Look.Text(row, Look.Italic, TextSize, Faint), new Point(PadSide, y));
+                y += LineHigh;
+            }
+            y += YouGap;
             double cursorX = PadSide, cursorY = y;
             var run = new StringBuilder();
             for (int line = firstLine; line < lines.Count; line++)
