@@ -1037,7 +1037,7 @@ namespace CapriDesktop
             }
             sheet.Glitch = glitch;
             sheet.CursorOn = thinking ? (int)(now * 2.5) % 2 == 0 : replyDone < 0 || (int)(now * 2) % 2 == 0;
-            if (pet.InHoloCall) { if (Bubble.IsVisible) Bubble.Hide(); return; }
+            if (pet.InHoloCall) { if (!Bubble.Beside(pet.HoloCallBox, pet.Area, pet.DesktopScaling) && Bubble.IsVisible) Bubble.Hide(); return; }
             Bubble.Place(pet.Head, pet.FeetPoint, pet.Area, pet.DesktopScaling);
             if (Typer.IsVisible) Typer.Follow(Bubble.PanelOnScreen, pet.Area, pet.DesktopScaling);
         }
