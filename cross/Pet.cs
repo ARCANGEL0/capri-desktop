@@ -5750,7 +5750,7 @@ namespace CapriDesktop
             glanced.Add(Tuple.Create(Now, said));
             Brain.Saw(saw, said);
             Brain.Remember(string.IsNullOrEmpty(saw) ? "(You glanced at their screen.)" : "(You glanced at their screen and saw: " + saw + ")", said);
-            Reply(++asking, "(your screen)", said);
+            Reply(++asking, "(Capri is viewing your desktop)", said);
             // Her own glance isn't them paying her attention.
             noticedAsked = asking;
         }

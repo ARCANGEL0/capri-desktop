@@ -68,7 +68,7 @@ namespace CapriDesktop
 
         private void CheckPeek(double now, int span)
         {
-            if (Saved.Watch || glancing || Hushed || !Talk.Quiet || Brain.Model == null) return;
+            if (Saved.Watch || Saved.Lite || glancing || Hushed || !Talk.Quiet || Brain.Model == null) return;
             double[] low = { 900, 300, 120 }, high = { 1800, 600, 300 };
             if (nextPeekAt < 0) { nextPeekAt = now + low[span] + random.NextDouble() * (high[span] - low[span]); return; }
             if (now < nextPeekAt) return;
