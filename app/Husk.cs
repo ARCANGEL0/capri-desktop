@@ -1847,6 +1847,7 @@ export default {
             lock (gate)
             {
                 string id = HuskJson.Text(evt, "session_id"), named = HuskJson.Text(evt, "source");
+                if (HuskJson.Text(evt, "hook_event_name") == "SessionStart" && Regex.IsMatch(named, @"\A(?:startup|resume|clear|compact)\z")) named = "";
                 string source = HuskHook.Named(named) ? named.ToLowerInvariant() : SourceOf(id);
                 if (!Watches(source)) return;
                 if (id.Length == 0) id = "default";
