@@ -976,6 +976,7 @@ namespace CapriDesktop
             if (pet.Listening) { notices.Enqueue((heard, answer, seconds)); return; }
             pet.Answered();
             if (pet.Away) return;
+            pet.Spoke(heard, answer);
             if (reply == null || reply != answer || leaving >= 0) readTurn = new object();
             reply = answer;
             audioEnd = pet.Now + Math.Max(0, seconds);

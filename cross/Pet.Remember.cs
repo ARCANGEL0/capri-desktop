@@ -1,13 +1,40 @@
+using System;
+using System.Collections.Generic;
+
 namespace CapriDesktop
 {
     internal sealed partial class Pet
     {
         private double huskRememberedAt = -1000;
+        private string ownLine, ownHeard;
+        private double ownAt;
+
+        internal void Spoke(string heard, string said)
+        {
+            if (string.IsNullOrWhiteSpace(said)) return;
+            if (!string.IsNullOrEmpty(heard) && !heard.StartsWith("(", StringComparison.Ordinal) && heard != "startup" && heard != "pets you") return;
+            ownLine = said.Trim();
+            ownHeard = heard;
+            ownAt = Now;
+        }
+
+        private void CatchUpOwnLine()
+        {
+            string line = ownLine;
+            ownLine = null;
+            if (line == null || Now - ownAt > 900 || Program.Smoke != null || Brain == null) return;
+            List<ChatMessage> history = Brain.History;
+            for (int i = history.Count - 1; i >= 0 && i >= history.Count - 16; i--)
+                if (history[i].Role == "assistant" && (history[i].Content ?? "").Trim() == line) return;
+            Brain.Remember(ownHeard == "(code/husk mode)" ? "(You said this on your own about their coding agent, not in reply to them.)" : "(You said this on your own a moment ago, not in reply to them.)", line);
+        }
 
         private void RememberMoment(string[] set, string line)
         {
             string moment = Moment(set);
             if (moment == null || string.IsNullOrWhiteSpace(line) || Program.Smoke != null || Brain == null) return;
+            int cut = moment.IndexOf(". ", StringComparison.Ordinal);
+            if (cut > 0) moment = moment.Substring(0, cut + 1);
             Brain.Remember("(" + moment + " You said this about it, on your own.)", line);
         }
 
@@ -30,7 +57,7 @@ namespace CapriDesktop
                 case "codex": return "Codex";
                 case "opencode": return "OpenCode";
                 case "ghost": return "Ghost";
-                default: return "their coding agent";
+                default: return HuskHook.Label(source);
             }
         }
 

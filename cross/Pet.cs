@@ -6899,6 +6899,7 @@ namespace CapriDesktop
         {
             text = (text ?? "").Trim();
             if (text.Length == 0) return;
+            CatchUpOwnLine();
             if (fromTyped && modSendDepth == 0) Chimes.Play(Chime.Sent);
             string typed = phone == null ? null : phone.Typed;
             string input = typed ?? text;

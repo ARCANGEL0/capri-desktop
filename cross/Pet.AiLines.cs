@@ -11,6 +11,7 @@ namespace CapriDesktop
         private readonly Dictionary<string[], string> freshLines = new Dictionary<string[], string>();
         private readonly HashSet<string[]> makingLines = new HashSet<string[]>();
         private readonly List<string> aiSaid = new List<string>();
+        private static readonly System.Text.RegularExpressions.Regex MetaLine = new System.Text.RegularExpressions.Regex(@"\A\W*(?:understood|got it|noted|sure|okay|ok|alright|will do)\b|\b(?:lines?|quoted|instructions?|in character)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
         protected override void OnOpened(EventArgs e)
         {
@@ -68,7 +69,7 @@ namespace CapriDesktop
             if (moment == null || Program.Smoke != null || Brain.Model == null || makingLines.Contains(set) || freshLines.ContainsKey(set)) return;
             makingLines.Add(set);
             string system = CapriDesktop.Brain.Character + "\n" + moment + " React to it out loud in one short spontaneous line, under 16 words, fully in character: chaotic, playful, never like an assistant. It must make sense to them right now, about exactly that moment. Make it new: not one of the lines quoted below, and no cursor, mouse or pointer talk.";
-            string instruction = Lines.PatInstruction(set, aiSaid);
+            string instruction = "Say your line now: only the words you say out loud, nothing to me. " + Lines.PatInstruction(set, aiSaid);
             string[] recent = aiSaid.ToArray();
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -76,6 +77,7 @@ namespace CapriDesktop
                 try { made = Brain.Quick(system, instruction, AiLineTokens); }
                 catch (Exception) { }
                 string line = Lines.Fresh(made, set, recent);
+                if (line != null && MetaLine.IsMatch(line)) line = null;
                 Dispatcher.UIThread.Post(delegate
                 {
                     makingLines.Remove(set);
