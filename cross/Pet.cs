@@ -60,6 +60,7 @@ namespace CapriDesktop
         [DataMember] internal bool NoMemories;
         [DataMember(EmitDefaultValue = false)] internal string HistoryRetention;
         [DataMember] internal bool NoCheckIns;
+        [DataMember] internal bool AiLines;
         [DataMember] internal int? PopPace;
         [DataMember] internal int MusicApp;
         [DataMember] internal bool Watch;
@@ -5315,7 +5316,7 @@ namespace CapriDesktop
         {
             if (quitting) return;
             bool hidden = away;
-            string line = PopLines[random.Next(PopLines.Length)];
+            string line = Spontaneous(PopLines);
             // With Stay put, or on a Sit here spot, she says hi from where she is.
             if (!hidden && (MoveStuck || Saved.Wander <= 0 || (seat != null && seat.Free)))
             {
@@ -5429,7 +5430,7 @@ namespace CapriDesktop
             if (lagHot < 4 || !free || now - lagSaid < LagGap) return null;
             lagHot = 0;
             lagSaid = now;
-            return LagLines[random.Next(LagLines.Length)];
+            return Spontaneous(LagLines);
         }
 
         internal void ForgetLag()
@@ -5458,7 +5459,7 @@ namespace CapriDesktop
                     // A click, a pat, a drag or her menu gets a happy line; talking to her gets her answer instead.
                     if (!Talk.Typing && asking == nudgeAsked)
                     {
-                        string line = careNudge ? careLines.Pick("Bored noticed") : NoticedLines[random.Next(NoticedLines.Length)];
+                        string line = careNudge ? careLines.Pick("Bored noticed") : Spontaneous(NoticedLines);
                         if (line != null) { if (careNudge) SayOwn(asking, "(you noticed)", line); else Blurt("(you noticed)", line); }
                     }
                 }
@@ -5483,7 +5484,7 @@ namespace CapriDesktop
         internal void Nudge(double now, PixelPoint? mouse, string words = null)
         {
             careNudge = words != null;
-            string line = words ?? NudgeLines[random.Next(NudgeLines.Length)];
+            string line = words ?? Spontaneous(NudgeLines);
             PixelPoint hip = Hip;
             PixelRect area = mouse == null ? Area : WorkAt(mouse.Value);
             int wide = Px(body.Size);
@@ -5523,7 +5524,7 @@ namespace CapriDesktop
                 Dispatcher.UIThread.Post(delegate
                 {
                     if (idle < 0 || idle >= 20 || away || outro != null || !Talk.Quiet) return;
-                    string line = caring ? careLines.Pick("Bored ignored") : SnubbedLines[random.Next(SnubbedLines.Length)];
+                    string line = caring ? careLines.Pick("Bored ignored") : Spontaneous(SnubbedLines);
                     if (line != null) { if (caring) SayOwn(asking, "(ignored)", line); else Blurt("(ignored)", line); }
                 });
             });
@@ -5718,7 +5719,9 @@ namespace CapriDesktop
         private void FinishGlance(int ticket, int watch, byte[] print, bool looked, bool blind, string said, string saw, string problem)
         {
             glancing = false;
-            if (!Saved.Watch || watch != watchTicket) return;
+            bool peek = peekLook;
+            peekLook = false;
+            if (!Saved.Watch && !peek || watch != watchTicket) return;
             if (blind)
             {
                 // Said once each time Watch my screen goes on; she keeps trying quietly in case a tool turns up.
@@ -9109,6 +9112,7 @@ namespace CapriDesktop
             else if (!Hushed && !away && act.Kind == "done") Sfx.Play(Cue.Click);
             if (string.IsNullOrWhiteSpace(act.Line)) return;
             if (!Talk.Quiet && HuskSaid == null)
+            RememberHusk(act);
             {
                 if (act.Kind != "caption") { while (huskLines.Count >= 32) huskLines.Dequeue(); huskLines.Enqueue(act); }
                 return;

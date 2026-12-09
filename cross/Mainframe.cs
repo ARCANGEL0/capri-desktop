@@ -424,7 +424,7 @@ namespace CapriDesktop
         private static readonly string[] ReplyNames = { "Short", "Medium", "Long", "No limit" };
         private static readonly int[] Recalls = { 8, 16, 32 };
         private static readonly int[][] FoldedLeft = { new[] { 232, 428 }, new[] { 478, 488 }, new[] { 804, 1100 }, new[] { 1200, 1281 }, new[] { 1392, 1444 }, new[] { 1444, 1472 } };
-        private static readonly int[][] FoldedRight = { new[] { 166, 194 }, new[] { 400, 782 }, new[] { 1006, 1431 }, new[] { 1625, 2028 } };
+        private static readonly int[][] FoldedRight = { new[] { 166, 194 }, new[] { 426, 782 }, new[] { 1006, 1431 }, new[] { 1625, 2028 } };
         // Her ears and Open ears folder, under Typing mode on Mac and Linux. Simple Settings folds them with the rest of VOICE.
         private static readonly int[] EarsBand = { 428, 648 };
         private static readonly int[] ChimeBand = { 648, 804 };
@@ -467,7 +467,7 @@ namespace CapriDesktop
         }
         private static int[][] With(int[][] bands, int[] band) { var all = new int[bands.Length + 1][]; bands.CopyTo(all, 0); all[bands.Length] = band; return all; }
         private static readonly int[][] MissingLeft = { new[] { 428, 808 }, new[] { 832, 860 }, new[] { 916, 944 }, new[] { 1014, 1100 }, new[] { 1200, 1281 }, new[] { 1310, 1474 }, new[] { 1502, 1888 } };
-        private static readonly int[][] MissingRight = { new[] { 326, 330 }, new[] { 400, 428 }, new[] { 581, 665 }, new[] { 1006, 1180 }, new[] { 1625, 2028 } };
+        private static readonly int[][] MissingRight = { new[] { 352, 356 }, new[] { 426, 428 }, new[] { 581, 665 }, new[] { 1006, 1180 }, new[] { 1625, 2028 } };
 
         internal Mainframe(Pet owner) : base("Mainframe")
         {
@@ -719,13 +719,14 @@ namespace CapriDesktop
             Toggle("Head pats", 380, 212, () => pet.HeadPats, pet.SetHeadPats);
             Toggle("Legacy stand", 380, 238, () => pet.LegacyStand, pet.SetLegacyStand);
             Toggle("Capri interactions", 380, 264, () => pet.Saved.CapriInteractive, pet.SetInteractive);
-            Named("Capri span", 380, 290);
-            var interactiveSpan = Picker("Capri span", 564, 290, 172, () => pet.Saved.InteractiveSpan, pet.SetInteractiveSpan);
+            Toggle("Use AI for interactivity", 380, 290, () => pet.Saved.AiLines, pet.SetAiLines);
+            Named("Capri span", 380, 316);
+            var interactiveSpan = Picker("Capri span", 564, 316, 172, () => pet.Saved.InteractiveSpan, pet.SetInteractiveSpan);
             interactiveSpan.Height = 22;
             interactiveSpan.Options(Pet.InteractiveSpans);
-            Section("WATCH", 380, 320);
-            Toggle("Remember what she sees", 380, 344, () => !pet.Saved.NoCaughtUp, pet.SetCaughtUp).Switch = 68;
-            Slider("Every", Pet.GlanceStepNames, 380, 372, () => pet.Saved.Watch ? 1 + Nearest(Pet.GlanceGaps, pet.GlanceGap) : 0, i => pet.SetWatchEvery(i == 0 ? 0 : Pet.GlanceGaps[i - 1]));
+            Section("WATCH", 380, 346);
+            Toggle("Remember what she sees", 380, 370, () => !pet.Saved.NoCaughtUp, pet.SetCaughtUp).Switch = 68;
+            Slider("Every", Pet.GlanceStepNames, 380, 398, () => pet.Saved.Watch ? 1 + Nearest(Pet.GlanceGaps, pet.GlanceGap) : 0, i => pet.SetWatchEvery(i == 0 ? 0 : Pet.GlanceGaps[i - 1]));
             Section("BRAIN", 380, 442);
             huskLabel = Caption("Code/Husk Mode", 408, 472, 146, 16);
             readers.Add(delegate { if (huskMode != null) huskMode.Options(HuskOptions()); });

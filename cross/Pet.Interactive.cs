@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
@@ -18,6 +19,8 @@ namespace CapriDesktop
 
         private double nextInteractiveAt = -1;
         private double nextLookAtAt = -1;
+        private double nextPeekAt = -1;
+        private bool peekLook;
         private int interactiveStep;
         private string interactiveActed;
         internal Func<List<Spot>, Spot> InteractiveChooser;
@@ -51,6 +54,7 @@ namespace CapriDesktop
             if (!Saved.CapriInteractive || away || quitting || Asleep || !Drowsy || guiding || peeking || possession != null || lightning != null) return;
             int span = InteractiveSpanIndex();
             if (Program.Smoke == null && span == 2) CheckLookAt(now);
+            if (Program.Smoke == null) CheckPeek(now, span);
             if (nextInteractiveAt < 0) { nextInteractiveAt = now + InteractiveDelay(InteractiveFirstDelays, span); return; }
             if (now < nextInteractiveAt) return;
             nextInteractiveAt = now + InteractiveDelay(InteractiveAgainDelays, span);
@@ -60,6 +64,18 @@ namespace CapriDesktop
             if (spot == null) return;
             string action = InteractiveActions[interactiveStep++ % InteractiveActions.Length];
             GlitchOut(delegate { if (!quitting) InteractiveDo(action, spot); }, true);
+        }
+
+        private void CheckPeek(double now, int span)
+        {
+            if (Saved.Watch || glancing || Hushed || !Talk.Quiet || Brain.Model == null) return;
+            double[] low = { 900, 300, 120 }, high = { 1800, 600, 300 };
+            if (nextPeekAt < 0) { nextPeekAt = now + low[span] + random.NextDouble() * (high[span] - low[span]); return; }
+            if (now < nextPeekAt) return;
+            nextPeekAt = now + low[span] + random.NextDouble() * (high[span] - low[span]);
+            if (Unseeing() != null) return;
+            peekLook = true;
+            Glance(now);
         }
 
         private void CheckLookAt(double now)
@@ -178,15 +194,16 @@ namespace CapriDesktop
         {
             if (quitting || away || !Talk.Quiet) return;
             string name = ((spot.Name ?? "") + " " + (spot.Class ?? "")).ToLowerInvariant();
-            bool claude = husk != null && husk.Active("claude") || name.Contains("claude");
-            bool codex = husk != null && husk.Active("codex") || name.Contains("codex");
+            bool shell = Regex.IsMatch(name, @"\b(kitty|alacritty|foot|wezterm|rio|ghostty|konsole|terminal|xterm)\b");
+            bool claude = name.Contains("claude") || shell && husk != null && husk.Active("claude");
+            bool codex = name.Contains("codex") || shell && husk != null && husk.Active("codex");
             string[] lines;
             if (claude) lines = InteractiveClaudeLines;
             else if (codex) lines = InteractiveCodexLines;
             else if (name.Contains("chrome") || name.Contains("firefox") || name.Contains("edge") || name.Contains("safari") || name.Contains("browser") || name.Contains("chromium")) lines = InteractiveBrowserLines;
             else if (name.Contains("code") || name.Contains("terminal") || name.Contains("vim") || name.Contains("studio") || name.Contains("jetbrains")) lines = InteractiveCodeLines;
             else lines = InteractiveChatLines;
-            string line = lines[random.Next(lines.Length)];
+            string line = Spontaneous(lines);
             if (InteractiveSaid != null) InteractiveSaid(line);
             Blurt(InteractiveHeard, line);
         }
