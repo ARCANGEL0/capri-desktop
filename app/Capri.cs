@@ -55765,6 +55765,7 @@ namespace CapriDesktop
             SmokePointsChess(checks);
             SmokePointsSaves(checks, output);
             PointsChecks.Double(checks);
+            PointsChecks.PassProof(checks);
             SmokePointsOneTime(checks, output);
             SmokePointsCoin(checks, output);
             SmokePointsAbove(checks);

@@ -265,6 +265,7 @@ namespace CapriDesktop
         {
             error = null;
             if (string.IsNullOrEmpty(dataDir)) { error = "No Capri data folder."; return null; }
+            ProofDir = dataDir;
             lock (Gate)
             {
                 string idPath = Path.Combine(dataDir, "max-device.id");
@@ -315,25 +316,74 @@ namespace CapriDesktop
         {
             string nonce = Guid.NewGuid().ToString("D");
             long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            string payload = "capri-max-v1\nPOST\n" + path + "\n" + device + "\n" + ts + "\n" + nonce + "\n" + purpose;
-            string sig;
+            string sig = SignText(dataDir, "capri-max-v1\nPOST\n" + path + "\n" + device + "\n" + ts + "\n" + nonce + "\n" + purpose);
+            return "{\"timestamp\":" + ts + ",\"nonce\":\"" + nonce + "\",\"signature\":\"" + sig + "\"}";
+        }
+
+        private static string SignText(string dataDir, string text)
+        {
             lock (Gate)
             {
                 string pub;
 #if CROSS
                 using (ECDsa dsa = LoadOrCreateKey(dataDir, out pub))
-                    sig = Base64Url(dsa.SignData(Encoding.UTF8.GetBytes(payload), HashAlgorithmName.SHA256));
+                    return Base64Url(dsa.SignData(Encoding.UTF8.GetBytes(text), HashAlgorithmName.SHA256));
 #else
                 using (CngKey key = LoadOrCreateKey(dataDir, out pub))
                 using (ECDsaCng dsa = new ECDsaCng(key))
                 {
                     dsa.HashAlgorithm = CngAlgorithm.Sha256;
-                    byte[] rawSig = dsa.SignData(Encoding.UTF8.GetBytes(payload));
-                    sig = Base64Url(rawSig);
+                    return Base64Url(dsa.SignData(Encoding.UTF8.GetBytes(text)));
                 }
 #endif
             }
-            return "{\"timestamp\":" + ts + ",\"nonce\":\"" + nonce + "\",\"signature\":\"" + sig + "\"}";
+        }
+
+        internal static bool Signed(string dataDir, string text, string signature)
+        {
+            byte[] sig;
+            try { sig = Convert.FromBase64String(signature.Replace('-', '+').Replace('_', '/') + new string('=', (4 - signature.Length % 4) % 4)); }
+            catch (Exception) { return false; }
+            lock (Gate)
+            {
+                string pub;
+#if CROSS
+                using (ECDsa dsa = LoadOrCreateKey(dataDir, out pub))
+                    return dsa.VerifyData(Encoding.UTF8.GetBytes(text), sig, HashAlgorithmName.SHA256);
+#else
+                using (CngKey key = LoadOrCreateKey(dataDir, out pub))
+                using (ECDsaCng dsa = new ECDsaCng(key))
+                {
+                    dsa.HashAlgorithm = CngAlgorithm.Sha256;
+                    return dsa.VerifyData(Encoding.UTF8.GetBytes(text), sig);
+                }
+#endif
+            }
+        }
+
+        internal static string ProofDir;
+        private static readonly Regex PassCode = new Regex(@"\ACAPRI-(?:[A-Z0-9]{2,12}-)?([0-9A-HJKMNP-TV-Z]{4}(?:-[0-9A-HJKMNP-TV-Z]{4}){3})\z");
+
+        internal static void Prove(HttpWebRequest request, byte[] payload)
+        {
+            string dir = ProofDir, key = request.Headers["x-api-key"];
+            if (string.IsNullOrEmpty(dir) || !Cloud.IsCode(key) || !request.RequestUri.AbsoluteUri.StartsWith(Brain.Codes + "/", StringComparison.Ordinal)) return;
+            Match code = PassCode.Match(key.Trim().ToUpperInvariant());
+            if (!code.Success) return;
+            string device;
+            try { device = File.ReadAllText(Path.Combine(dir, "max-device.id"), Encoding.UTF8).Trim(); }
+            catch (Exception) { return; }
+            if (device.Length == 0) return;
+            string hash;
+            using (SHA256 sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(payload ?? new byte[0])).Replace("-", "").ToLowerInvariant();
+            string nonce = Guid.NewGuid().ToString("D");
+            long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            string sig;
+            try { sig = SignText(dir, "capri-max-v1\n" + request.Method + "\n" + request.RequestUri.AbsolutePath + "\n" + device + "\n" + ts + "\n" + nonce + "\nCAPRI-" + code.Groups[1].Value + "\n" + hash); }
+            catch (Exception) { return; }
+            request.Headers["capri-max-time"] = ts.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            request.Headers["capri-max-nonce"] = nonce;
+            request.Headers["capri-max-signature"] = sig;
         }
 
         private static PointsServerResult PostPoints(string dataDir, string path, string purpose, string extraFields)

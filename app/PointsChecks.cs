@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 #if CROSS
 using Preferences = CapriDesktop.Settings;
 #endif
@@ -22,6 +26,47 @@ namespace CapriDesktop
 
     internal static class PointsChecks
     {
+        internal static void PassProof(List<string> checks)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "capri-pass-" + Guid.NewGuid().ToString("N"));
+            string was = MaxPass.ProofDir;
+            Directory.CreateDirectory(dir);
+            try
+            {
+                File.WriteAllText(Path.Combine(dir, "max-device.id"), "points-smoke");
+                MaxPass.ProofDir = dir;
+                Func<string, string, byte[], string> proof = delegate(string method, string url, byte[] body)
+                {
+                    HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+                    request.Method = method;
+                    request.Headers["x-api-key"] = "CAPRI-MAX-ABCD-EFGH-JKMN-PQRS";
+                    MaxPass.Prove(request, body);
+                    string time = request.Headers["capri-max-time"], nonce = request.Headers["capri-max-nonce"], sig = request.Headers["capri-max-signature"];
+                    if (time == null || nonce == null || sig == null) throw new Exception("A pass request went out without its device proof.");
+                    if (sig.Length != 86) throw new Exception("The pass proof isn't a raw P-256 signature.");
+                    string hash;
+                    using (SHA256 sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(body)).Replace("-", "").ToLowerInvariant();
+                    string text = "capri-max-v1\n" + method + "\n" + new Uri(url).AbsolutePath + "\npoints-smoke\n" + time + "\n" + nonce + "\nCAPRI-ABCD-EFGH-JKMN-PQRS\n" + hash;
+                    if (!MaxPass.Signed(dir, text, sig)) throw new Exception("The pass proof didn't sign what the pass server checks.");
+                    return nonce;
+                };
+                string first = proof("POST", Brain.Codes + "/v1/messages", Encoding.UTF8.GetBytes("{\"model\":\"test\"}"));
+                string second = proof("GET", Brain.Codes + "/v1/models?limit=100", new byte[0]);
+                if (first == second) throw new Exception("Two pass requests shared one proof nonce.");
+                HttpWebRequest plain = (HttpWebRequest)WebRequest.Create("https://api.anthropic.com/v1/messages");
+                plain.Method = "POST";
+                plain.Headers["x-api-key"] = "sk-ant-points-smoke";
+                MaxPass.Prove(plain, new byte[0]);
+                if (plain.Headers["capri-max-signature"] != null) throw new Exception("A normal key got a pass proof.");
+            }
+            finally
+            {
+                MaxPass.ProofDir = was;
+                try { Directory.Delete(dir, true); } catch (Exception) { }
+            }
+            checks.Add("PASS Max and Ember pass requests carry the device proof the pass server checks, and other keys don't");
+        }
+
         internal static void Missions(List<string> checks)
         {
             DateTimeOffset now = new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.FromHours(11));

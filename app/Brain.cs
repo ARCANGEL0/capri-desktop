@@ -2392,6 +2392,7 @@ namespace CapriDesktop
             bool claude = kind == "anthropic";
             HttpWebRequest request = Create((claude ? ClaudeAddress(key, "/models") : Address(kind, "/models")) + (claude ? "?limit=100" : ""), 30000);
             Sign(request, key, claude);
+            if (claude) MaxPass.Prove(request, new byte[0]);
             try
             {
                 using (WebResponse response = request.GetResponse())
@@ -5347,6 +5348,7 @@ namespace CapriDesktop
             CloudRequest extended = body as CloudRequest;
             if (tools != null || parts != null || (extended != null && (extended.Extra != null || extended.Turn != null)))
                 payload = Encoding.UTF8.GetBytes(Spliced(Encoding.UTF8.GetString(payload), extended, tools, parts));
+            if (sign != null) MaxPass.Prove(request, payload);
             lock (gate) { Check(ticket); active.Add(request); }
             System.Diagnostics.Stopwatch took = System.Diagnostics.Stopwatch.StartNew();
             int expired = 0;

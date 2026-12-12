@@ -5495,6 +5495,7 @@ namespace CapriDesktop
         {
             PointsChecks.Missions(checks);
             PointsChecks.Double(checks);
+            PointsChecks.PassProof(checks);
             var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
             bool pagedWas = frame.SettingsShown;
             Settings saved = pet.Saved;
