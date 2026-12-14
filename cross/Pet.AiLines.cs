@@ -68,7 +68,7 @@ namespace CapriDesktop
             string moment = Moment(set);
             if (moment == null || Program.Smoke != null || Brain.Model == null || makingLines.Contains(set) || freshLines.ContainsKey(set)) return;
             makingLines.Add(set);
-            string system = CapriDesktop.Brain.Character + "\n" + moment + " React to it out loud in one short spontaneous line, under 16 words, fully in character: chaotic, playful, never like an assistant. It must make sense to them right now, about exactly that moment. Make it new: not one of the lines quoted below, and no cursor, mouse or pointer talk.";
+            string system = CapriDesktop.Brain.Character + "\n" + moment + " React to it out loud in one short spontaneous line, under 16 words, fully in character: chaotic, playful, warm and teasing, never insulting or mocking them, never like an assistant. At most one Night City slang word, and not the same one as in the lines quoted below. It must make sense to them right now, about exactly that moment. Make it new: not one of the lines quoted below, and no cursor, mouse or pointer talk.";
             string instruction = "Say your line now: only the words you say out loud, nothing to me. " + Lines.PatInstruction(set, aiSaid);
             string[] recent = aiSaid.ToArray();
             ThreadPool.QueueUserWorkItem(delegate

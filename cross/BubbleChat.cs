@@ -29,6 +29,13 @@ namespace CapriDesktop
         private static double PageWidth => (NativeEditorArt.SheetWaist - NativeEditorArt.SheetLeft - 14) * Art;
         private static IBrush grain;
         internal static IBrush Grain => grain ??= MakeGrain();
+        internal static IBrush Sheen => sheen ??= new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0.3, 1, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(Color.FromArgb(34, 255, 255, 255), 0), new GradientStop(Color.FromArgb(10, 255, 200, 230), 0.4), new GradientStop(Color.FromArgb(0, 255, 255, 255), 1) }
+        };
+        private static IBrush sheen;
 
         internal readonly Sheet Sheet = new Sheet();
         internal event Action Dismissed;
@@ -361,7 +368,7 @@ namespace CapriDesktop
         private static Color SheetFill(double frame)
         {
             double alpha = NativeEditorArt.Glassy(frame), t = Math.Clamp((1 - alpha) / (1 - NativeEditorArt.GlassAlpha), 0, 1);
-            return Color.FromArgb((byte)((alpha + (1 - alpha) * 0.55) * 255), (byte)(Pink.R + t * (Dark.R - Pink.R)), (byte)(Pink.G + t * (Dark.G - Pink.G)), (byte)(Pink.B + t * (Dark.B - Pink.B)));
+            return Color.FromArgb((byte)(alpha * 0.42 * 255), (byte)(Pink.R + t * (Dark.R - Pink.R)), (byte)(Pink.G + t * (Dark.G - Pink.G)), (byte)(Pink.B + t * (Dark.B - Pink.B)));
         }
 
         private sealed class PageArt : Control
@@ -390,8 +397,8 @@ namespace CapriDesktop
                     if (NativeEditorArt.Along(NativeEditorArt.SheetEnds, 14, f) > NativeEditorArt.SheetLeft)
                     {
                         var sheet = NativeEditorArt.Shape(SheetPoints(f, 0), a);
-                        c.DrawGeometry(Shadow ? Brushes.Black : new SolidColorBrush(SheetFill(f)), null, sheet);
-                        if (!Shadow) c.DrawGeometry(Grain, null, sheet);
+                        if (!Shadow) c.DrawGeometry(new SolidColorBrush(SheetFill(f)), null, sheet);
+                        if (!Shadow) c.DrawGeometry(Sheen, null, sheet);
                         c.DrawGeometry(null, new Pen(Shadow ? Brushes.Black : new SolidColorBrush(Color.FromArgb(220, Pink.R, Pink.G, Pink.B)), 2.4 * a), NativeEditorArt.Shape(SheetPoints(f, 1.2), a));
                     }
                     double tick = Y(NativeEditorArt.TickY);

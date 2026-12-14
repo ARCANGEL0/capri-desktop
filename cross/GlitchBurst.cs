@@ -385,23 +385,22 @@ namespace CapriDesktop
         private void Beam(DrawingContext context, double x, double top, double bottom, double wide, double alpha, int frame)
         {
             if (alpha <= 0 || wide <= 0.4 || bottom - top < 2) return;
-            if (alpha < 0.95 && Hash(frame, seed + 3) < 0.3) return;
             double length = bottom - top;
             double swing = Math.Max(4, wide * 0.9);
-            double thick = Math.Max(3, wide * 0.55);
-            double salt = seed + (frame / 4) * 13;
-            RedSpark.Bolt(context, new Point(x, top), new Point(x, bottom), thick, swing, salt, frame / 2, alpha * 0.9);
-            if (Hash(frame / 3, seed + 5) < 0.6)
+            double thick = Math.Max(3, wide * 0.6);
+            int hold = frame / 4;
+            RedSpark.Bolt(context, new Point(x, top), new Point(x, bottom), thick, swing, seed + 13, hold, alpha);
+            if (Hash(hold, seed + 5) < 0.6)
             {
-                double side = Hash(frame / 3, seed + 7) < 0.5 ? -1 : 1;
-                RedSpark.Bolt(context, new Point(x + side * swing * 1.2, top + length * 0.22), new Point(x - side * swing * 0.4, bottom - length * 0.18), thick * 0.55, swing * 0.8, salt + 71, frame / 2, alpha * 0.8);
+                double side = Hash(hold, seed + 7) < 0.5 ? -1 : 1;
+                RedSpark.Bolt(context, new Point(x + side * swing * 1.4, top + length * 0.22), new Point(x - side * swing * 0.5, bottom - length * 0.18), thick * 0.5, swing * 0.8, seed + 71, hold, alpha);
             }
         }
 
         private void Bolt(DrawingContext context, Point from, Point to, int frame, double alpha)
         {
             if (alpha <= 0) return;
-            RedSpark.Bolt(context, from, to, Math.Max(3, box.Width * 0.07), Math.Max(6, box.Width * 0.2), seed + 11, frame / 2, alpha);
+            RedSpark.Bolt(context, from, to, Math.Max(3, box.Width * 0.08), Math.Max(6, box.Width * 0.2), seed + 11, frame / 4, alpha);
         }
 
         private static Geometry Polygon(Point[] points)

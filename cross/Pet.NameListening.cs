@@ -11,7 +11,6 @@ namespace CapriDesktop
 {
     internal sealed partial class Settings
     {
-        // A new opt-in: older dormant microphone flags do not grant consent.
         [DataMember] internal bool ListenCapri;
         [DataMember] internal bool ListenCapriHold;
         [DataMember] internal string ListenCapriHoldContext;
@@ -32,18 +31,9 @@ namespace CapriDesktop
             return Regex.Replace(text, @"[\s,:.!?]+capri[.!?]*$", "", RegexOptions.IgnoreCase).Trim();
         }
 
-        // The Python gate decides which lines listening accepts, so her name on its own is decided the same way
-        // bridge/speech/name_chat.py's name_alone decides it: her name, then nothing but the greetings she answers to.
-        // Python's word characters are letters, numbers and underscore; .NET's \w also counts combining marks, so the
-        // name boundary is spelled out instead of \w to find the same name the Python gate finds.
-        // Python's re.IGNORECASE puts the Turkish I pair on i (I, i, İ and ı all match i); .NET's culture-sensitive
-        // IgnoreCase instead follows the current culture, so under tr-TR an ASCII I folds to ı, while invariant casing
-        // leaves İ and ı alone. Lowercase with the invariant rules, fold those two onto i by hand, and match the
-        // lowercase patterns with CultureInvariant so the answer can never depend on the machine's locale.
         internal static bool NameAlone(string text)
         {
             if (text == null) return false;
-            // The Python gate reads the NFKC form before deciding, so her name on its own is decided on that form too.
             string normalized;
             try { normalized = text.Normalize(NormalizationForm.FormKC); }
             catch (ArgumentException) { normalized = text; }
@@ -72,9 +62,7 @@ namespace CapriDesktop
         private double nameRetryAt;
         private bool nameBarPaused;
         private double nameHeardAt = double.NegativeInfinity;
-        // Her current stopped state was caused by the lock, so only a detected unlock may bring her back.
         private bool nameLockPaused;
-        // A manual activation still owes its "can't always tell" note, shown only once she really begins capture.
         private bool nameActivationNote;
         private string nameIdentity, nameStatus = "Local name listening is off.";
         private double nextNameIdentityCheck, macSpeechUntil;
@@ -82,26 +70,20 @@ namespace CapriDesktop
         internal bool NameListeningEnabled => Saved.ListenCapri && !nameStopped;
         internal string NameListeningStatus => nameStatus;
         internal bool NameBarredNow { get { return NameBarred; } }
-        // Hyprland answers at once. A missing snapshot is not an answer, so it defers to logind; an answer nobody can read
-        // never bars her, so the switch keeps working on desktops that can't report a lock at all.
         internal static Func<bool?> LockedForNameListening = delegate
         {
             if (!OperatingSystem.IsLinux()) return false;
             return LockedFromDesktop(HyprlandDesktop.Current?.VisualSnapshot, Limbs.SessionLocked);
         };
-        // A live snapshot speaks for itself; a missing one defers to logind, the explicit signal the design accepts. Both
-        // missing is unknown, which never bars her and never holds her.
         internal static bool? LockedFromDesktop(HyprlandSnapshot snapshot, Func<bool?> logind)
         {
             if (snapshot != null) return snapshot.Locked;
             return logind == null ? null : logind();
         }
-        // Only a snapshot that exists can report a lock; an absent one is unknown.
         internal static bool? LockedFromSnapshot(HyprlandSnapshot snapshot) => snapshot == null ? null : (bool?)snapshot.Locked;
         internal static bool NameBarredByLock() => LockedForNameListening() == true;
         private bool NameBarred => NameBarredAt(LockedForNameListening());
-        // The tick takes one lock read and passes it here, so its observation and its stop branch can never disagree.
-        private bool NameBarredAt(bool? locked) => nameClosed || quitting || away || Hushed || Listening || teaching ||
+        private bool NameBarredAt(bool? locked) => nameClosed || quitting || Listening || teaching ||
             Talk?.Typer.Secret == true || locked == true;
 
         private NameContext CaptureNameContext() => new NameContext(Brain.Provider, Brain.Model, Brain.Remote,
@@ -122,7 +104,6 @@ namespace CapriDesktop
                     Saved.LocalVoiceName + "|" + Saved.LocalVoiceFormat + "|" + Saved.SpeechModel;
         }
 
-        // Provider.Identity may read active.json. Only workers call this method.
         private static string NameIdentity(NameContext value)
         {
             string account = value.Provider?.Identity ?? "local";
@@ -130,7 +111,6 @@ namespace CapriDesktop
                 value.RemoteModel + "|" + value.Session + "|" + value.Source + "|" + value.Fingerprint)));
         }
 
-        // The start path takes its own lock read; the tick passes the one it already took, so a tick never reads twice.
         private NameListeningState NameState() => NameState(LockedForNameListening());
         private NameListeningState NameState(bool? observedLock) => new NameListeningState(nameIdentity, Saved.MicrophoneNode,
             Saved.MicrophoneFingerprint, NameBarredAt(observedLock), SpeechAudio.MicrophoneHeld || Chimes.Masking || (OperatingSystem.IsMacOS() && Now < macSpeechUntil),
@@ -153,16 +133,12 @@ namespace CapriDesktop
                 };
                 Voice.Silence = () => { Limbs.Hush(); macSpeechUntil = Now + 0.7; };
             }
-            // A hold remembers the context it was taken under, so a change made while Capri was closed (or a hold from an
-            // older build, which remembers none) starts from a fresh decision instead of resuming the old pause. That
-            // decision is the user's: a dropped hold never becomes an automatic start.
             bool staleHold = Saved.ListenCapriHold && !NameHoldContextMatches();
             if (staleHold) ClearNameHold();
             nameStartup = Saved.ListenCapri && !staleHold && !(OperatingSystem.IsLinux() && Saved.ListenCapriHold);
             if (Saved.ListenCapri && Saved.ListenCapriHold && !nameStartup)
             {
                 nameStatus = "Paused after a locked screen. Turn Listen for Capri off and on, or unlock, to bring her back.";
-                // A hold that survived a restart is a lock pause, so a detected unlock still brings her back.
                 nameLockPaused = true;
             }
             Closed += (_, _) =>
@@ -175,8 +151,6 @@ namespace CapriDesktop
 
         private void GateNamePlayback() => nameEars.GateForPlayback();
 
-        // A listening context is the account, model, remote, session and microphone she agreed to listen under. A hold belongs
-        // to it, so a different live context, or a persisted fingerprint that no longer matches the saved settings, drops it.
         private void DropNameHoldForChangedContext()
         {
             if (!Saved.ListenCapriHold && !nameLockPaused) return;
@@ -184,7 +158,6 @@ namespace CapriDesktop
             ClearNameHold();
         }
 
-        // The hold and the pause always travel together with the context they were taken under.
         private void ClearNameHold()
         {
             Saved.ListenCapriHold = false;
@@ -193,10 +166,6 @@ namespace CapriDesktop
             nameLockPaused = false;
         }
 
-        // The identity of the listening context over what a saved profile can answer without reading the account: microphone,
-        // decoder and voice selection, provider, model, remote and session. NameIdentity also hashes the account, which reads
-        // active.json, so only a worker may compute it; this hash stays safe on the UI thread and still catches every saved
-        // change the lock promise names.
         private string NameHoldContext()
         {
             string context = Saved.MicrophoneNode + "|" + Saved.MicrophoneFingerprint + "|" + Saved.OwnedAsrPython + "|" +
@@ -208,7 +177,6 @@ namespace CapriDesktop
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(context)));
         }
 
-        // Persist a hold together with the context it belongs to, so a change made while Capri was closed is visible at startup.
         private void HoldNameListening()
         {
             Saved.ListenCapriHold = true;
@@ -216,14 +184,11 @@ namespace CapriDesktop
             Save();
         }
 
-        // A hold whose remembered context no longer matches is stale, and a hold from an older build remembers none at all.
         private bool NameHoldContextMatches()
         {
             return Saved.ListenCapriHoldContext != null && Saved.ListenCapriHoldContext == NameHoldContext();
         }
 
-        // R3: a false read may clear the hold only together with the start it allows. If that start was refused by a lock
-        // that landed in between, the attempt re-marks the hold here, so the next unlock can still resume her.
         private void StartNameListeningFromHold()
         {
             StartNameListening();
@@ -240,16 +205,11 @@ namespace CapriDesktop
             DropNameHoldForChangedContext();
             if (locked == true)
             {
-                // A context change outranks the lock: a pause must never be carried into a session under settings she never
-                // agreed to, so it clears the hold and never records resumability, whether she listens or is already paused.
                 if (nameContext != null && !SameNameContext(nameContext))
                 {
                     if (!nameStopped) StopNameListening("Restarting name listening after a settings change.");
                     return;
                 }
-                // R1: every observed lock persists immediately, so a later unlock always has a hold to use. Only a lock that
-                // actually stops her is a lock pause: a user's Stop, TALK bar or off switch already stopped her, and neither
-                // the hold nor the pause may be revived against that.
                 if (!nameStopped)
                 {
                     HoldNameListening();
@@ -258,10 +218,7 @@ namespace CapriDesktop
                 }
                 return;
             }
-            // R2: a lost signal never changes the hold.
             if (locked != false) return;
-            // R3: a false read clears the hold only with the start it allows, and the resume's own guard re-marks it if that
-            // start was refused by a lock rather than by a real bar.
             if (nameLockPaused && Saved.ListenCapriHold && Saved.ListenCapri && !NameBarredAt(locked) && !nameClosed &&
                 (nameContext == null || SameNameContext(nameContext)))
             {
@@ -286,14 +243,12 @@ namespace CapriDesktop
                     Saved.ListenCapri = true;
                     Save();
                     StopNameListening("Paused while the screen is locked.");
-                    // She is lock-paused again, so a detected unlock may bring her back without another yes.
                     nameLockPaused = true;
                     return;
                 }
                 if (locked == null)
                 {
                     if (Talk == null) return;
-                    // An explicit Stop (or any other stop) advances the epoch, so its stale answer changes nothing.
                     long promptTicket = nameEpoch;
                     Talk.AskFor("(name listening)", "Capri can't reliably detect whether your screen is locked. Her microphone may keep listening while your screen is locked. Type YES to resume listening, or NO to keep her paused.", answer =>
                     {
@@ -305,8 +260,6 @@ namespace CapriDesktop
                             StopNameListening("Local name listening is off.");
                             return;
                         }
-                        // R1: an observed lock is persisted here. R3: a false read clears the hold only with the start, so the
-                        // start's own guard below decides whether the stop it caused was lock-caused.
                         bool? answerLock = LockedForNameListening();
                         if (answerLock == true)
                         {
@@ -332,8 +285,6 @@ namespace CapriDesktop
             }
             Save();
             if (!on) { StopNameListening("Local name listening is off."); return; }
-            // The note is owed by a manual activation and lands only once she really begins capture, so a refused start or a
-            // microphone chooser never shows it.
             nameActivationNote = true;
             StartNameListening();
         }
@@ -354,7 +305,7 @@ namespace CapriDesktop
         private string NameBarStatus()
         {
             return Listening ? "TALK owns the microphone. Name listening resumes when TALK finishes."
-                : "Name listening paused. It resumes when Capri is awake and unmuted.";
+                : "Name listening paused while her mic is busy. It resumes on its own.";
         }
 
         private void StopNameListening(string status = "Name listening stopped. Turn Listen for Capri on to resume.")
@@ -373,12 +324,9 @@ namespace CapriDesktop
         private async void StartNameListening()
         {
             StopNameListening();
-            // ONE read for this start's own bar check and lock record, so they can never disagree.
             bool? startLock = LockedForNameListening();
             if (NameBarredAt(startLock))
             {
-                // The bar may be this start's own lock observation, and R1 says an observed lock is persisted immediately, so
-                // a later unlock can resume her. Another bar (TALK, mute, sleep) leaves nothing to resume.
                 if (startLock == true && Saved.ListenCapri)
                 {
                     HoldNameListening();
@@ -418,13 +366,10 @@ namespace CapriDesktop
                     return NameIdentity(captured);
                 });
                 if (ticket != nameEpoch || nameStopped) return;
-                // ONE read at the final gate, so the bar check and the lock record can never disagree.
                 bool? gateLock = LockedForNameListening();
                 bool contextChanged = !SameNameContext(captured);
                 if (NameBarredAt(gateLock))
                 {
-                    // A lock seen at this last gate is still an observed lock: persist it before the stop, so the next unlock
-                    // can resume her. A real context change is not lock-caused and keeps its own message.
                     if (gateLock == true)
                     {
                         HoldNameListening();
@@ -561,8 +506,6 @@ namespace CapriDesktop
 
         private void ValidateNameFinal(long ticket, NameContext captured, string identity, NameTranscript transcript)
         {
-            // Do not run account disk I/O on the UI thread. The generation and
-            // context are checked again after the UI dispatcher receives it.
             int providerGeneration = captured.Provider?.Generation ?? 0;
             _ = Task.Run(() =>
             {
@@ -574,8 +517,6 @@ namespace CapriDesktop
                     if (ticket != nameEpoch || nameStopped || !Saved.ListenCapri) return;
                     if (!current || !SameNameContext(captured))
                     { StopNameListening("Restarting name listening after a settings change."); return; }
-                    // An ordinary new Hear cancels the provider generation too. Drop
-                    // that stale queued line without ending the valid name window.
                     if (providerGeneration != (captured.Provider?.Generation ?? 0)) return;
                     if (NameBarred || Chimes.Masking || SpeechAudio.MicrophoneHeld || (OperatingSystem.IsMacOS() && Now < macSpeechUntil) || !nameEars.IsCurrent(transcript)) return;
                     NameLineAccepted(transcript.Text);
@@ -586,10 +527,11 @@ namespace CapriDesktop
         internal void NameLineAccepted(string text)
         {
             nameHeardAt = Now;
+            if (away) ComeBack();
+            if (shushed) ToggleShush(false);
+            napAsked = napping = false;
             bool woke = Asleep;
             if (woke) Wake();
-            // Her name on its own is the cue to go ahead, decided exactly as the Python gate decides it, so a line it
-            // accepts as name-only never counts as a request. A line that carries one plays Heard you, like Windows.
             string request = NameListeningText.NameAlone(text) ? "" : NameListeningText.Request(text);
             if (request.Length > 0 && Saved.SttProvider == null)
             {
@@ -606,13 +548,10 @@ namespace CapriDesktop
         private void TickNameListening()
         {
             if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) || Program.Smoke != null || nameClosed) return;
-            // A changed context drops any hold before the lock is even read, so a lost signal can't carry it forward.
             DropNameHoldForChangedContext();
-            // ONE read per tick: it feeds the observation, the startup probe and the stop branch, so they can never disagree.
             bool? locked = OperatingSystem.IsLinux() ? Pet.LockedForNameListening() : null;
             if (nameStartup && opened && locked != true && !NameBarredAt(locked))
             { nameStartup = false; StartNameListeningFromHold(); if (nameStopped) nameRetry = true; }
-            // A held state must keep reading the lock, or an unlock could never be seen.
             if (OperatingSystem.IsLinux() && Saved.ListenCapri) ObserveNameLock(locked);
             if (nameStopped)
             {
@@ -623,8 +562,6 @@ namespace CapriDesktop
                     StartNameListening();
                     return;
                 }
-                // Always-on retry: if Listen for Capri is on, nothing bars her, and the decoder isn't running,
-                // keep trying to start it. A transient bar, mic glitch or failed startup must not leave her deaf.
                 if (Now >= nameRetryAt && !nameChoosing && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked))
                 {
                     nameRetryAt = Now + 3;
@@ -634,9 +571,7 @@ namespace CapriDesktop
             }
             if (NameBarredAt(locked) || nameContext != null && !SameNameContext(nameContext))
             {
-                // A changed context outranks the lock: it was already dropped above, so this is never a lock pause.
                 bool contextChanged = nameContext != null && !SameNameContext(nameContext);
-                // This tick's own read is the lock evidence here, so a lock found with a final unknown read still counts.
                 if (!contextChanged && locked == true)
                 {
                     if (!Saved.ListenCapriHold && Saved.ListenCapri) HoldNameListening();
@@ -655,7 +590,6 @@ namespace CapriDesktop
             }
             if (nameStarting || !nameEars.Active)
             {
-                // Decoder died or never started: keep retrying so she stays listening.
                 if (!nameStarting && !nameChoosing && !nameStopped && Now >= nameRetryAt && Saved.ListenCapri && !NameBarredAt(locked) &&
                     (nameContext == null || SameNameContext(nameContext)))
                 {
@@ -664,7 +598,6 @@ namespace CapriDesktop
                 }
                 return;
             }
-            // The decoder's barred flag must be the same lock answer this tick already acted on, never a second read.
             nameEars.Update(NameState(locked));
             if (nameChecking || Now < nextNameIdentityCheck) return;
             nameChecking = true;

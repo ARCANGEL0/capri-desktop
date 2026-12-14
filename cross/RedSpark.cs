@@ -7,130 +7,129 @@ namespace CapriDesktop
 {
     internal static class RedSpark
     {
-        internal static readonly Color Crimson = Color.FromRgb(255, 0, 0);
+        internal static readonly Color Crimson = Color.FromRgb(255, 0, 40);
 
-        internal static List<Point> Zag(Point from, Point to, double swing, double salt, int flick, int count)
+        internal static List<Point> Path(Point from, Point to, double swing, double salt, int count)
         {
-            List<Point> points = new List<Point>();
+            List<Point> points = new List<Point> { from };
             double dx = to.X - from.X, dy = to.Y - from.Y;
             double length = Math.Sqrt(dx * dx + dy * dy);
-            if (length < 1) { points.Add(from); points.Add(to); return points; }
-            double nx = -dy / length, ny = dx / length;
+            if (length < 1) { points.Add(to); return points; }
+            double ux = dx / length, uy = dy / length, nx = -uy, ny = ux;
             count = Math.Max(2, count);
+            double[] cuts = new double[count - 1];
+            double run = 0, total = 0;
             double[] steps = new double[count];
-            double total = 0;
-            for (int i = 0; i < count; i++)
-            {
-                steps[i] = Hash(i, salt + 3) < 0.35 ? 0.3 + Hash(i, salt + 5) * 0.25 : 0.9 + Hash(i, salt + 7) * 0.9;
-                total += steps[i];
-            }
-            double run = 0;
-            points.Add(from);
+            for (int i = 0; i < count; i++) { steps[i] = 0.6 + Hash(i, salt + 3) * 1.2; total += steps[i]; }
+            for (int i = 0; i < count - 1; i++) { run += steps[i]; cuts[i] = run / total; }
+            double side = Hash(0, salt + 5) < 0.5 ? -1 : 1;
             for (int i = 0; i < count - 1; i++)
             {
-                run += steps[i];
-                double t = run / total;
-                double side = i % 2 == 0 ? 1 : -1;
-                double offset = side * swing * (0.35 + Hash(i, salt + 11) * 0.65) + (Hash(i, flick + salt) - 0.5) * swing * 0.3;
-                points.Add(new Point(from.X + dx * t + nx * offset, from.Y + dy * t + ny * offset));
+                double t = cuts[i];
+                double offset = side * swing * (0.5 + Hash(i, salt + 7) * 0.9);
+                if (Hash(i, salt + 9) < 0.25) offset *= -0.4;
+                Point at = new Point(from.X + dx * t + nx * offset, from.Y + dy * t + ny * offset);
+                if (Hash(i, salt + 11) < 0.22)
+                {
+                    double tight = swing * 0.45, pace = Math.Min(length / count * 0.18, swing * 0.7);
+                    for (int z = 0; z < 3; z++)
+                        points.Add(new Point(at.X - ux * pace * (3 - z) + nx * tight * (z % 2 == 0 ? 1 : -1), at.Y - uy * pace * (3 - z) + ny * tight * (z % 2 == 0 ? 1 : -1)));
+                }
+                points.Add(at);
+                side = -side;
             }
             points.Add(to);
             return points;
         }
 
-        internal static void Stroke(DrawingContext context, IList<Point> path, double thick, double lead, double alpha)
+        internal static void Shape(DrawingContext context, IList<Point> path, double thick, double salt, double alpha, Func<Point, Point, bool> covered = null)
         {
-            if (path.Count < 2 || alpha <= 0 || thick <= 0) return;
-            double[] along = new double[path.Count];
-            for (int i = 1; i < path.Count; i++)
+            if (path.Count < 2 || alpha < 0.35 || thick <= 0) return;
+            int count = path.Count - 1;
+            double[] widths = new double[count];
+            for (int i = 0; i < count; i++)
             {
-                double dx = path[i].X - path[i - 1].X, dy = path[i].Y - path[i - 1].Y;
-                along[i] = along[i - 1] + Math.Sqrt(dx * dx + dy * dy);
+                double pick = Hash(i, salt + 13);
+                widths[i] = pick < 0.3 ? 1.4 : pick < 0.55 ? Math.Max(1.4, thick * 0.5) : thick;
             }
-            double total = along[path.Count - 1];
-            if (total < 0.5) return;
-            Point[] left = new Point[path.Count], right = new Point[path.Count];
-            for (int i = 0; i < path.Count; i++)
+            IBrush flat = new SolidColorBrush(Crimson);
+            IBrush halo = new SolidColorBrush(Crimson, 0.14);
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = 0; i < count; i++)
+                {
+                    Point a = path[i], b = path[i + 1];
+                    if (covered != null && covered(a, b)) continue;
+                    double width = widths[i] + (pass == 0 ? 5 : 0);
+                    Point[] piece = Piece(a, b, width, i == 0, i == count - 1, pass == 0 ? 2.5 : 0);
+                    if (piece != null) context.DrawGeometry(pass == 0 ? halo : flat, null, Polygon(piece));
+                }
+            if (Hash(1, salt + 17) < 0.75 && count >= 1)
             {
-                Point a = path[Math.Max(0, i - 1)], b = path[i], c = path[Math.Min(path.Count - 1, i + 1)];
-                Point n1 = Normal(a, b), n2 = Normal(b, c);
-                if (i == 0) n1 = n2;
-                if (i == path.Count - 1) n2 = n1;
-                double mx = n1.X + n2.X, my = n1.Y + n2.Y;
-                double ml = Math.Sqrt(mx * mx + my * my);
-                if (ml < 0.001) { mx = n1.X; my = n1.Y; ml = 1; }
-                mx /= ml; my /= ml;
-                double cos = mx * n2.X + my * n2.Y;
-                double miter = cos > 0.5 ? 1 / cos : 2;
-                double half = Width(along[i] / total, lead) * thick / 2 * miter;
-                left[i] = new Point(b.X + mx * half, b.Y + my * half);
-                right[i] = new Point(b.X - mx * half, b.Y - my * half);
+                int first = (int)(Hash(2, salt + 19) * count), span = 1 + (int)(Hash(3, salt + 23) * Math.Min(3, count));
+                int last = Math.Min(count, first + span);
+                double side = Hash(4, salt + 29) < 0.5 ? -1 : 1;
+                List<Point> wire = new List<Point>();
+                for (int i = first; i <= last; i++)
+                {
+                    Point n = Normal(path[Math.Max(0, i - 1)], path[Math.Min(count, i + 1)]);
+                    double gap = widths[Math.Min(count - 1, i)] / 2 + 3 + Hash(i, salt + 31) * 5;
+                    wire.Add(new Point(path[i].X + n.X * gap * side, path[i].Y + n.Y * gap * side));
+                }
+                Pen hair = new Pen(flat, 1.6) { LineCap = PenLineCap.Flat };
+                for (int i = 1; i < wire.Count; i++)
+                    if (covered == null || !covered(wire[i - 1], wire[i])) context.DrawLine(hair, wire[i - 1], wire[i]);
             }
-            Point[] outline = new Point[path.Count * 2];
-            for (int i = 0; i < path.Count; i++)
+            for (int i = 1; i < count; i++)
             {
-                outline[i] = left[i];
-                outline[path.Count * 2 - 1 - i] = right[i];
+                if (Hash(i, salt + 37) > 0.22) continue;
+                if (covered != null && covered(path[i], path[i])) continue;
+                double radius = Math.Max(1.6, widths[i] * (0.6 + Hash(i, salt + 41) * 0.6));
+                context.DrawEllipse(flat, null, path[i], radius, radius);
             }
-            using (context.PushOpacity(Math.Min(1, alpha)))
-                context.DrawGeometry(new SolidColorBrush(Crimson), null, Polygon(outline));
+            if (Hash(5, salt + 43) < 0.4)
+            {
+                Point end = path[count], before = path[count - 1];
+                double dx = end.X - before.X, dy = end.Y - before.Y, length = Math.Sqrt(dx * dx + dy * dy);
+                if (length > 0.5)
+                {
+                    double far = thick * (1.2 + Hash(6, salt + 47) * 2);
+                    Point dot = new Point(end.X + dx / length * far, end.Y + dy / length * far);
+                    double radius = Math.Max(1.4, thick * (0.25 + Hash(7, salt + 53) * 0.3));
+                    if (covered == null || !covered(dot, dot)) context.DrawEllipse(flat, null, dot, radius * 1.4, radius);
+                }
+            }
         }
 
         internal static void Bolt(DrawingContext context, Point from, Point to, double thick, double swing, double salt, int flick, double alpha, double reach = 1, Func<Point, Point, bool> covered = null)
         {
-            if (alpha <= 0 || reach <= 0) return;
+            if (alpha < 0.35 || reach <= 0) return;
             double dx = to.X - from.X, dy = to.Y - from.Y;
             double length = Math.Sqrt(dx * dx + dy * dy);
             if (length < 2) return;
-            int count = Math.Max(3, Math.Min(18, (int)(length / Math.Max(10, swing * 2.2))));
-            List<Point> path = Zag(from, to, swing, salt, flick, count);
+            double shape = salt + flick * 7.31;
+            int count = Math.Max(2, Math.Min(7, (int)(length / Math.Max(60, swing * 3.5)) + (int)(Hash(1, shape) * 2)));
+            List<Point> path = Path(from, to, swing, shape, count);
             if (reach < 1) path = Cut(path, reach);
-            Runs(context, path, thick, 0.28, alpha, covered);
-            double heading = Math.Atan2(dy, dx);
-            for (int i = 1; i < path.Count - 1; i++)
-            {
-                if (Hash(i, salt + 19) > 0.45) continue;
-                if (Hash(i, flick + salt + 23) < 0.25) continue;
-                double side = Hash(i, salt + 29) < 0.5 ? -1 : 1;
-                double angle = heading + side * (0.45 + Hash(i, salt + 31) * 0.6);
-                double far = swing * (1.4 + Hash(i, salt + 37) * 2.2);
-                Point end = new Point(path[i].X + Math.Cos(angle) * far, path[i].Y + Math.Sin(angle) * far);
-                List<Point> twig = Zag(path[i], end, swing * 0.3, salt + i * 41, flick, 3);
-                Runs(context, twig, Math.Max(1.2, thick * 0.3), 0.05, alpha, covered);
-                if (Hash(i, salt + 43) < 0.5) Dot(context, new Point(end.X + Math.Cos(angle) * swing * 0.5, end.Y + Math.Sin(angle) * swing * 0.5), Math.Max(1, thick * (0.12 + Hash(i, salt + 47) * 0.18)), alpha, covered);
-            }
-            Point tip = path[path.Count - 1];
-            for (int k = 0; k < 3; k++)
-            {
-                if (Hash(k, flick + salt + 53) < 0.35) continue;
-                double angle = Hash(k, salt + 59) * Math.PI * 2;
-                double far = swing * (0.4 + Hash(k, salt + 61) * 1.2);
-                Dot(context, new Point(tip.X + Math.Cos(angle) * far, tip.Y + Math.Sin(angle) * far), Math.Max(1, thick * (0.1 + Hash(k, salt + 67) * 0.25)), alpha, covered);
-            }
+            Shape(context, path, thick, shape, alpha, covered);
         }
 
-        internal static void Runs(DrawingContext context, List<Point> path, double thick, double lead, double alpha, Func<Point, Point, bool> covered)
+        private static Point[] Piece(Point a, Point b, double width, bool tipStart, bool tipEnd, double grow)
         {
-            if (covered == null) { Stroke(context, path, thick, lead, alpha); return; }
-            List<Point> run = new List<Point> { path[0] };
-            for (int i = 1; i < path.Count; i++)
+            double dx = b.X - a.X, dy = b.Y - a.Y;
+            double length = Math.Sqrt(dx * dx + dy * dy);
+            if (length < 0.3) return null;
+            double ux = dx / length, uy = dy / length, nx = -uy * width / 2, ny = ux * width / 2;
+            double cap = width / 2;
+            Point start = tipStart ? new Point(a.X - ux * grow, a.Y - uy * grow) : new Point(a.X - ux * cap, a.Y - uy * cap);
+            Point end = tipEnd ? new Point(b.X + ux * grow, b.Y + uy * grow) : new Point(b.X + ux * cap, b.Y + uy * cap);
+            if (tipStart && tipEnd)
             {
-                if (covered(path[i - 1], path[i]))
-                {
-                    if (run.Count > 1) Stroke(context, run, thick, lead, alpha);
-                    run = new List<Point> { path[i] };
-                    continue;
-                }
-                run.Add(path[i]);
+                Point mid = new Point((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+                return new[] { start, new Point(mid.X + nx, mid.Y + ny), end, new Point(mid.X - nx, mid.Y - ny) };
             }
-            if (run.Count > 1) Stroke(context, run, thick, lead, alpha);
-        }
-
-        private static void Dot(DrawingContext context, Point at, double radius, double alpha, Func<Point, Point, bool> covered)
-        {
-            if (covered != null && covered(at, at)) return;
-            using (context.PushOpacity(Math.Min(1, alpha)))
-                context.DrawEllipse(new SolidColorBrush(Crimson), null, at, radius, radius * 0.8);
+            if (tipStart) return new[] { start, new Point(end.X + nx, end.Y + ny), new Point(end.X - nx, end.Y - ny) };
+            if (tipEnd) return new[] { new Point(start.X + nx, start.Y + ny), end, new Point(start.X - nx, start.Y - ny) };
+            return new[] { new Point(start.X + nx, start.Y + ny), new Point(end.X + nx, end.Y + ny), new Point(end.X - nx, end.Y - ny), new Point(start.X - nx, start.Y - ny) };
         }
 
         private static List<Point> Cut(List<Point> path, double reach)
@@ -152,14 +151,6 @@ namespace CapriDesktop
                 cut.Add(path[i]);
             }
             return cut;
-        }
-
-        private static double Width(double t, double lead)
-        {
-            double edge = 0.04;
-            if (lead > 0 && t < lead) return edge + (1 - edge) * Math.Pow(t / lead, 0.5);
-            double rest = lead >= 1 ? 1 : (1 - t) / (1 - lead);
-            return edge + (1 - edge) * Math.Pow(Math.Max(0, rest), 0.9);
         }
 
         private static Point Normal(Point a, Point b)

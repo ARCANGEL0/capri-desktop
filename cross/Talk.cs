@@ -500,15 +500,14 @@ namespace CapriDesktop
             {
                 IBrush shade = new SolidColorBrush(Color.FromArgb(120, 0, 0, 0));
                 context.DrawGeometry(shade, null, spine);
-                context.DrawGeometry(shade, null, glass);
             }
             context.DrawGeometry(new SolidColorBrush(Color.FromArgb(243, HerPink.R, HerPink.G, HerPink.B)), null, spine);
             context.DrawGeometry(BubbleChat.Grain, null, spine);
             context.FillRectangle(new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)), new Rect(box.Left + Math.Round(1.5 * s), Math.Round(box.Top + box.Height * 0.62), Math.Max(1, spineWide - Math.Round(3 * s)), Math.Max(1, Math.Round(s))));
-            context.DrawGeometry(new SolidColorBrush(Color.FromArgb(240, HerGlass.R, HerGlass.G, HerGlass.B)), null, glass);
+            context.DrawGeometry(new SolidColorBrush(Color.FromArgb(90, HerGlass.R, HerGlass.G, HerGlass.B)), null, glass);
             using (context.PushGeometryClip(glass))
             {
-                context.FillRectangle(BubbleChat.Grain, sheet);
+                context.FillRectangle(BubbleChat.Sheen, sheet);
                 double line = Math.Max(1, Math.Round(s));
                 Pen scan = new Pen(new SolidColorBrush(Color.FromArgb(10, 255, 255, 255)), line);
                 for (double row = sheet.Top; row < sheet.Bottom; row += Math.Max(3, Math.Round(3 * s))) context.DrawLine(scan, new Point(sheet.Left, row + line / 2), new Point(sheet.Right, row + line / 2));

@@ -107,10 +107,19 @@ namespace CapriDesktop
                 Dispatcher.UIThread.Post(delegate { AmbientCompanion(eventName, category); });
                 return HuskJson.Map("ok", true);
             }
+            if (kind == "quick") return HuskJson.Map("ok", false, "error", "moved_to_shell");
+            if (kind == "tools") return ToolsCompanion(request);
+            if (kind == "talk")
+            {
+                string mode = HuskJson.Text(request, "mode");
+                if (mode != "voice" && mode != "type") return HuskJson.Map("ok", false, "error", "bad_mode");
+                Dispatcher.UIThread.Post(delegate { if (!quitting) Talk.Pill.Press(mode == "type" ? 1 : 2); });
+                return HuskJson.Map("ok", true);
+            }
             if (kind == "show")
             {
                 string target = HuskJson.Text(request, "target");
-                if (target != "mainframe" && target != "pet") return HuskJson.Map("ok", false, "error", "bad_target");
+                if (target != "mainframe" && target != "pet" && target != "glass" && target != "glass-shot" && !target.StartsWith("glass:", StringComparison.Ordinal)) return HuskJson.Map("ok", false, "error", "bad_target");
                 Dispatcher.UIThread.Post(delegate { ShowCompanion(target); });
                 return HuskJson.Map("ok", true);
             }
@@ -124,12 +133,14 @@ namespace CapriDesktop
             List<object> guards = new List<object>();
             foreach (string guard in companionGuards) guards.Add(guard);
             List<object> capabilities = new List<object>();
-            foreach (string capability in new[] { "state", "say", "hear", "reply", "react", "quiet", "guard", "ambient", "show" }) capabilities.Add(capability);
+            foreach (string capability in new[] { "state", "say", "hear", "reply", "react", "quiet", "guard", "ambient", "show", "talk", "tools" }) capabilities.Add(capability);
             return HuskJson.Map(
                 "ok", true,
                 "version", 1,
                 "quiet", Hushed,
                 "userQuiet", shushed,
+                "ears", NameListeningStatus,
+                "earsOn", NameListeningEnabled,
                 "asleep", Asleep,
                 "visible", IsVisible,
                 "mainframe", mainframe != null && mainframe.IsVisible,
@@ -195,7 +206,10 @@ namespace CapriDesktop
         private void ShowCompanion(string target)
         {
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(delegate { ShowCompanion(target); }); return; }
-            if (target == "mainframe") OpenMainframe();
+            if (target == "mainframe") OpenGlassFirst();
+            else if (target == "glass") OpenGlass("points");
+            else if (target.StartsWith("glass:", StringComparison.Ordinal)) GlassPage(target.Substring(6));
+            else if (target == "glass-shot") GlassShot();
             else { Show(); Activate(); }
         }
     }

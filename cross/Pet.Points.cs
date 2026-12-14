@@ -9,6 +9,10 @@ namespace CapriDesktop
     internal sealed partial class Settings
     {
         [DataMember(EmitDefaultValue = false)] internal int PointsBalance;
+        [DataMember(EmitDefaultValue = false)] internal string PassBrainKind;
+        [DataMember(EmitDefaultValue = false)] internal string PassBrainModel;
+        [DataMember(EmitDefaultValue = false)] internal int? PassBrainTier;
+        [DataMember(EmitDefaultValue = false)] internal long PassUntil;
         [DataMember(EmitDefaultValue = false)] internal int PointsLifetime;
         [DataMember(EmitDefaultValue = false)] internal int[] PointsProgress;
         [DataMember(EmitDefaultValue = false)] internal int[] PointsToday;
@@ -79,7 +83,26 @@ namespace CapriDesktop
             shop.SyncDir = folder;
             shop.PostUi = delegate(Action work) { Dispatcher.UIThread.Post(delegate { Program.Guard(work); }); };
             shop.CheckLocalSeal();
+            MaxPass.ProofDir = folder;
             shop.SyncFromServer();
+            if (Saved.PassUntil > 0) shop.MaxEnds = DateTimeOffset.FromUnixTimeMilliseconds(Saved.PassUntil);
+            DispatcherTimer.Run(() => { Program.Guard(EndPassIfOver); return true; }, TimeSpan.FromSeconds(20));
+        }
+
+        private void EndPassIfOver()
+        {
+            if (Saved.PassUntil <= 0 || DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() < Saved.PassUntil) return;
+            string kind = Saved.PassBrainKind, model = Saved.PassBrainModel;
+            int tier = Saved.PassBrainTier ?? -1;
+            Saved.PassUntil = 0;
+            Saved.PassBrainKind = Saved.PassBrainModel = null;
+            Saved.PassBrainTier = null;
+            Save();
+            if (!Cloud.IsCode(Brain.Remote?.Key)) return;
+            if (kind == null || !ValidCloudKind(kind) || kind == "anthropic") return;
+            SelectCloudProvider(kind, tier);
+            if (model != null && Brain.Remote?.Kind == kind && Brain.Model != model) PickCloud(model);
+            Talk.Answer("(pass)", "My pass ran out. I'm back on my own brain.");
         }
 
         private void PointsPulse(long idleMs)
@@ -162,6 +185,14 @@ namespace CapriDesktop
                         if (res.Ok)
                         {
                             shop.FinishRedeem(id, res.Expires, res.Balance);
+                            if (!Cloud.IsCode(Brain.Remote?.Key))
+                            {
+                                Saved.PassBrainKind = Saved.BrainProvider;
+                                Saved.PassBrainModel = Saved.CloudModel;
+                                Saved.PassBrainTier = Saved.BrainTier;
+                            }
+                            Saved.PassUntil = res.Expires.ToUnixTimeMilliseconds();
+                            Save();
                             SaveBrainKey(Cloud.IsCode(res.Code) ? res.Code.Trim().ToUpperInvariant() : res.Code, 2);
                         }
                         else shop.FailRedeem(res.Message, res.Balance);

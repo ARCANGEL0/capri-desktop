@@ -35,6 +35,11 @@ namespace CapriDesktop
 
         internal static void Through(Window window, bool on)
         {
+            if (OperatingSystem.IsLinux())
+            {
+                if (!HerCursor.ClicksThrough(window, on)) throw new InvalidOperationException("Couldn't set clicks through my window.");
+                return;
+            }
             IPlatformHandle handle = window.TryGetPlatformHandle();
             IntPtr native = handle is IMacOSTopLevelPlatformHandle mac ? mac.NSWindow : handle != null && handle.HandleDescriptor == "NSWindow" ? handle.Handle : IntPtr.Zero;
             if (native == IntPtr.Zero)

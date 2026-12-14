@@ -1,10 +1,12 @@
-// Inspired by YunoTheAlien's Tamagotchi & Neoni companion concepts.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
+#if CROSS
+using Bitmap = CapriDesktop.GlassBitmap;
+#endif
 
 namespace CapriDesktop
 {
@@ -143,7 +145,6 @@ namespace CapriDesktop
         private static readonly GlassFont BubbleFont = new GlassFont(GlassFace.Mono, 400, 9.8f, 0, 12, false);
         private static readonly GlassFont PetTagFont = new GlassFont(GlassFace.Title, 700, 8f, .10f, 9.5f, true);
 
-        // Ordered visually on the 5-card upgrade bar (Mini Fridge, Cozy Lamp, Alley Cat, Garden Plot, Backyard Coop)
         private static readonly int[] UpgradeOrder = {
             CapriCare.UpgradeMiniFridge,
             CapriCare.UpgradeCozyLamp,
@@ -421,7 +422,6 @@ namespace CapriDesktop
             string status = "IN " + roomName + " \u00b7 " + care.ActivityText;
             g.Text(status, SubFont, Cyan, new RectangleF(20, 36, 304, 14), GlassAlign.Left, 1, true);
 
-            // TALK button -> jump straight into chat with Capri about Neoni Pad / pets!
             RectangleF chatBox = new RectangleF(330, 17, 62, 28);
             AddHit("chat", chatBox);
             bool chatHot = hoverId == "chat";
@@ -430,7 +430,6 @@ namespace CapriDesktop
             g.Fill(GlassPath.RimBottomRight(chatBox, 7, 1), chatHot ? Bright : Cyan);
             g.Text("TALK", BtnFont, chatHot ? Bright : Cyan, new RectangleF(chatBox.X, chatBox.Y + 7.5f, chatBox.Width, 13), GlassAlign.Center, 1, false);
 
-            // Points balance pill
             string balText = (shop != null ? shop.BalanceText : "0") + " PTS";
             RectangleF balBox = new RectangleF(398, 17, 102, 28);
             GlassPath balShape = GlassPath.CutBottomRight(balBox, 7);
@@ -439,7 +438,6 @@ namespace CapriDesktop
             GlassPoints.Pt(g, balBox.X + 10, balBox.Y + 8, 12, Cyan);
             g.Text(balText, PillFont, Cyan, new RectangleF(balBox.X + 26, balBox.Y + 7, balBox.Width - 34, 14), GlassAlign.Right, 1, false);
 
-            // ESC close button
             RectangleF closeBox = new RectangleF(508, 17, 52, 28);
             AddHit("close", closeBox);
             bool hot = hoverId == "close";
@@ -482,7 +480,6 @@ namespace CapriDesktop
             {
                 g.PushClip(mapPath);
                 g.Image(art, map, 1f);
-                // Subtle warm lamp boost in Living Room/Bed or cyan mini-fridge shimmer when upgrades are owned
                 if (care.HasUpgrade(CapriCare.UpgradeMiniFridge))
                 {
                     RectangleF fglow = new RectangleF(158, 118, 48, 48);
@@ -502,7 +499,6 @@ namespace CapriDesktop
                 g.Fill(mapPath, BlueprintGridX, map);
             }
 
-            // Interactive room overlays (keep painted floorplan unobstructed: subtle rim + pill on active/hover, frosted lock on locked rooms!)
             for (int i = 0; i < CapriCare.Rooms.Length; i++)
             {
                 PadRoomInfo info = CapriCare.Rooms[i];
@@ -528,7 +524,6 @@ namespace CapriDesktop
                 {
                     g.Fill(info.Bounds, Color.FromArgb(active ? 22 : 16, active ? Cyan : accent));
                     g.Inset(info.Bounds, active ? Color.FromArgb(220, Cyan) : Color.FromArgb(185, accent), active ? 1.6f : 1.1f);
-                    // Sleek compact dark pill tag in top-left corner of highlighted room
                     float tw = Math.Min(info.Bounds.Width - 8, g.Measure(info.Name, RoomFont, 200, 1).Width + 12);
                     RectangleF pill = new RectangleF(info.Bounds.X + 4, info.Bounds.Y + 4, tw, 15);
                     g.Fill(pill, Color.FromArgb(215, 10, 8, 14));
@@ -539,7 +534,6 @@ namespace CapriDesktop
 
             g.Fill(GlassPath.RimBottomRight(map, 14, 1.2f), Color.FromArgb(165, Cyan));
 
-            // Visible keepsakes, animated named hens, shared cyber cat, and real mini Capri sprite!
             DrawKeepsakes(g, now);
             if (care.RoomUnlocked(PadRoom.YardCoop)) DrawCoopHens(g, now);
             if (care.HasCat) DrawAlleyCat(g, now);
@@ -559,11 +553,9 @@ namespace CapriDesktop
             Color wire = Color.FromArgb(unlocked ? 110 : 40, RoomAccent(info.Room));
             if (info.Room == PadRoom.Kitchen)
             {
-                // Countertop + stove burners
                 g.Inset(new RectangleF(r.Right - 66, r.Y + 24, 58, 20), wire, 1);
                 g.Stroke(GlassPath.Ellipse(new RectangleF(r.Right - 56, r.Y + 29, 10, 10)), Color.FromArgb(160, Gold), 1);
                 g.Stroke(GlassPath.Ellipse(new RectangleF(r.Right - 36, r.Y + 29, 10, 10)), Color.FromArgb(160, Gold), 1);
-                // Mini Fridge prop (lights up when unlocked!)
                 RectangleF fridge = new RectangleF(r.X + 10, r.Bottom - 36, 26, 28);
                 if (care.HasUpgrade(CapriCare.UpgradeMiniFridge))
                 {
@@ -584,7 +576,6 @@ namespace CapriDesktop
                     g.Fill(GlassPath.Ellipse(glow), LampGlow, glow);
                     g.Fill(GlassPath.Ellipse(new RectangleF(r.Right - 43, r.Y + 33, 10, 10)), Gold);
                 }
-                // Sofa & holo-coffee table
                 g.Inset(new RectangleF(r.X + 16, r.Y + 26, 74, 22), wire, 1);
                 g.Line(r.X + 24, r.Y + 26, r.X + 24, r.Y + 48, Color.FromArgb(80, Red), 1);
                 g.Line(r.X + 82, r.Y + 26, r.X + 82, r.Y + 48, Color.FromArgb(80, Red), 1);
@@ -609,7 +600,6 @@ namespace CapriDesktop
             }
             else if (info.Room == PadRoom.CraftRoom)
             {
-                // Workbench + blueprint mat
                 g.Inset(new RectangleF(r.X + 12, r.Y + 26, 84, 20), wire, 1);
                 g.Fill(new RectangleF(r.X + 24, r.Y + 30, 34, 12), Color.FromArgb(42, Pink));
                 g.Inset(new RectangleF(r.X + 12, r.Bottom - 28, 24, 18), Color.FromArgb(90, Cyan), 1);
@@ -631,7 +621,6 @@ namespace CapriDesktop
                 RectangleF house = new RectangleF(r.Right - 58, r.Y + 24, 46, 36);
                 g.Fill(house, Color.FromArgb(36, Gold));
                 g.Inset(house, Gold, 1);
-                // Little geometric hens in the yard
                 g.Fill(GlassPath.Ellipse(new RectangleF(r.X + 22, r.Bottom - 36, 12, 10)), Gold);
                 g.Fill(GlassPath.Ellipse(new RectangleF(r.X + 48, r.Bottom - 28, 12, 10)), Color.FromArgb(220, 255, 224, 140));
             }
@@ -639,7 +628,6 @@ namespace CapriDesktop
 
         private void DrawKeepsakes(GlassCanvas g, double now)
         {
-            // Gifted Pet Rock sitting on Desk
             if (care.CountOf(6) > 0)
             {
                 RectangleF rock = new RectangleF(248, 286, 13, 10);
@@ -648,7 +636,6 @@ namespace CapriDesktop
                 g.Fill(new RectangleF(rock.X + 3.5f, rock.Y + 3.5f, 2, 2), Bright);
                 g.Fill(new RectangleF(rock.X + 7.5f, rock.Y + 3.5f, 2, 2), Bright);
             }
-            // Gifted Plushie sitting on Bed
             if (care.CountOf(9) > 0)
             {
                 RectangleF plush = new RectangleF(308, 284, 13, 13);
@@ -657,7 +644,6 @@ namespace CapriDesktop
                 g.Fill(GlassPath.Ellipse(new RectangleF(plush.Right - 5.5f, plush.Y - 3, 4.5f, 4.5f)), Pink);
                 g.Stroke(GlassPath.Ellipse(plush), Bright, 0.8f);
             }
-            // Gifted Digital Flowers glowing in Living Room
             if (care.CountOf(8) > 0)
             {
                 float pulse = GlassUi.Full ? (float)(0.75 + 0.25 * Math.Sin(now / 420.0)) : 0.9f;
@@ -696,7 +682,6 @@ namespace CapriDesktop
                     g.Fill(new RectangleF(hx + 5f, hy - 9.5f, 3.2f, 2.5f), Red);
                 }
             }
-            // Show Capri's named chickens banner when hovering or active in Yard Coop
             if (care.CurrentRoom == PadRoom.YardCoop || hoverId == "room." + (int)PadRoom.YardCoop)
             {
                 string trio = string.Join(" \u00b7 ", care.ChickenNames);
@@ -717,7 +702,6 @@ namespace CapriDesktop
             AddHit("pet.cat", catHit);
             bool hot = hoverId == "pet.cat";
 
-            // Shadow + subtle hover highlight halo
             g.Fill(GlassPath.Ellipse(new RectangleF(cx - 14, cy + 5.5f, 28, 8.5f)), Color.FromArgb(145, 0, 0, 0));
             if (hot)
                 g.Stroke(GlassPath.Ellipse(new RectangleF(cx - 17, cy + 2.5f, 34, 13.5f)), Pink, 1.3f);
@@ -755,12 +739,10 @@ namespace CapriDesktop
             }
             else
             {
-                // Headless fallback if pad cat PNG isn't present
                 g.Fill(GlassPath.Ellipse(new RectangleF(cx - 10, cy - 6, 20, 12)), Color.FromArgb(240, 24, 22, 36));
                 g.Stroke(GlassPath.Ellipse(new RectangleF(cx - 10, cy - 6, 20, 12)), Pink, 1.1f);
             }
 
-            // Crisp cat name tag right under paws
             string name = (care.CatName ?? "CAT").ToUpperInvariant();
             float tw = Math.Max(34, Math.Min(78, g.Measure(name, PetTagFont, 90, 1).Width + 10));
             RectangleF pill = new RectangleF(cx - tw * 0.5f, cy + 13, tw, 12.5f);
@@ -768,7 +750,6 @@ namespace CapriDesktop
             g.Inset(pill, hot ? Bright : Color.FromArgb(170, Pink), 0.8f);
             g.Text(name, PetTagFont, hot ? Bright : Pink, new RectangleF(pill.X + 2, pill.Y + 1.5f, pill.Width - 4, 9.5f), GlassAlign.Center, 1, true);
 
-            // Floating heart above cat when petted
             if (care.CatEmoteActive) DrawFloatingEmote(g, cx, cy - 26, "heart", care.CatEmoteProgress);
         }
 
@@ -780,12 +761,10 @@ namespace CapriDesktop
             float ringR = 12f + pulse * 11f;
             int ringAlpha = (int)((1f - pulse) * 145);
 
-            // Clickable hit-box directly on Mini Capri so you can pet/poke her inside the pad!
             RectangleF capriHit = new RectangleF(cx - 18, cy - 42, 36, 52);
             AddHit("pet.capri", capriHit);
             bool hot = hoverId == "pet.capri";
 
-            // Ground glow ring + soft drop shadow under her boots
             g.Stroke(GlassPath.Ellipse(new RectangleF(cx - ringR, cy - ringR * 0.42f + 6, ringR * 2, ringR * 0.84f)), Color.FromArgb(ringAlpha, hot ? Pink : Cyan), 1.3f);
             g.Fill(GlassPath.Ellipse(new RectangleF(cx - 13, cy + 2, 26, 9)), Color.FromArgb(145, 0, 0, 0));
 
@@ -806,7 +785,6 @@ namespace CapriDesktop
             }
             else
             {
-                // Headless fallback neon sigil if sprite resources aren't loaded
                 GlassPath disc = GlassPath.Ellipse(new RectangleF(cx - 11, cy - 11, 22, 22));
                 g.Blur(disc, Color.FromArgb(140, Red), 6);
                 g.Fill(disc, Color.FromArgb(242, 18, 8, 14));
@@ -934,6 +912,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed class GlassPad : GlassWindow
     {
         private static GlassPad open;
@@ -1071,27 +1050,22 @@ namespace CapriDesktop
             if (canvas.Texts < 16 || canvas.Fills < 18)
                 throw new Exception("GlassPadView did not draw expected pad elements.");
 
-            // Click Craft Room (unlocked) -> Capri walks there
             view.Trigger("room." + (int)PadRoom.CraftRoom);
             if (care.CurrentRoom != PadRoom.CraftRoom)
                 throw new Exception("Clicking unlocked Craft Room did not move Capri.");
 
-            // Click Garden (locked initially in Sample) -> denied
             view.Trigger("room." + (int)PadRoom.Garden);
             if (care.CurrentRoom == PadRoom.Garden || !sounds.Contains("denied"))
                 throw new Exception("Clicking locked Garden should not move Capri.");
 
-            // Unlock Garden Plot (160 PTS) from upgrade card -> balance 340 -> 180, Garden opens!
             view.Trigger("upg." + CapriCare.UpgradeGardenPlot);
             if (!care.HasUpgrade(CapriCare.UpgradeGardenPlot) || shop.Balance != 180 || !sounds.Contains("pad-upgrade"))
                 throw new Exception("Unlocking Garden Plot failed: balance=" + shop.Balance);
 
-            // Quick snack (8 PTS) -> balance 172, crunch sound
             view.Trigger("quick.snack");
             if (shop.Balance != 172 || !sounds.Contains("treat-crunch"))
                 throw new Exception("Quick snack failed: balance=" + shop.Balance);
 
-            // Free Nap & Wash
             float energyBefore = care.Energy;
             view.Trigger("quick.nap");
             if (care.CurrentRoom != PadRoom.Bed || care.Energy < energyBefore)
@@ -1100,7 +1074,6 @@ namespace CapriDesktop
             if (care.CurrentRoom != PadRoom.Kitchen)
                 throw new Exception("Quick wash did not refresh Capri.");
 
-            // Verify pet Capri & pet Cat hit interactions
             view.Trigger("pet.capri");
             if (string.IsNullOrEmpty(care.SpeechBubble))
                 throw new Exception("Petting Capri inside Neoni Pad did not show speech bubble.");
@@ -1109,11 +1082,11 @@ namespace CapriDesktop
             if (care.CatPets != petsBefore + 1)
                 throw new Exception("Petting Alley Cat inside Neoni Pad did not increment CatPets.");
 
-            // Verify shot factory
             IGlassScene shot = Shot("pad");
             if (shot == null) throw new Exception("GlassPad.Shot(\"pad\") returned null.");
 
             checks.Add("PASS GlassPad: 7-room blueprint, mini Capri sprite, shared cat, named hens, speech bubble, interactive clicks, quick care, and upgrades verified");
         }
     }
+#endif
 }

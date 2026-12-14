@@ -12,7 +12,6 @@ namespace CapriDesktop
         bool Barred, bool Speaking, bool Busy, bool NameOnly = false);
     internal sealed record NameTranscript(string Text, int Ticket, long Authority, string Session, string Utterance);
 
-    // Continuous opt-in local name listening. All process/pipe I/O stays off the UI thread.
     internal sealed class OwnedNameEars
     {
         private readonly object gate = new object();
@@ -97,8 +96,6 @@ namespace CapriDesktop
                     updates.Writer.TryWrite(new StateUpdate(state, authority));
                 }
             }
-            // A new account/device/session needs a fresh, explicitly configured
-            // listening generation, never the old decoder's pending transcript.
             if (revoke) Stop();
         }
 
@@ -108,8 +105,6 @@ namespace CapriDesktop
             {
                 if (running == null || running.IsCompleted || stopping || state == null) return;
                 if (!state.Speaking) { authority++; state = state with { Speaking = true }; }
-                // Local authority is revoked before playback starts; the child
-                // acknowledges asynchronously, and old results cannot pass IsCurrent.
                 updates.Writer.TryWrite(new StateUpdate(state, authority));
             }
         }

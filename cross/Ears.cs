@@ -377,9 +377,6 @@ namespace CapriDesktop
             }
         }
 
-        // Her 15 seconds start at the first audio, so a slow click on Allow in the Mac mic prompt doesn't cut the line short. Until
-        // then she waits up to two minutes for the prompt, or for parec to connect, and if that runs out she says she was still
-        // waiting instead of blaming your mic settings.
         private static async Task<short[]> Record(string mic, bool mac, CancellationToken stop)
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -520,9 +517,9 @@ namespace CapriDesktop
                 double level = Math.Sqrt((double)energy / Frame);
                 if (floor < 0) floor = level;
                 bool sound = level >= Math.Max(150, floor * 2.2);
-                floor = level < floor ? floor * 0.7 + level * 0.3 : floor * 0.998 + level * 0.002;
                 run = sound ? run + 1 : 0;
                 bool voiced = run >= 3;
+                floor = level < floor ? floor * 0.7 + level * 0.3 : voiced ? floor * 0.998 + level * 0.002 : floor * 0.95 + level * 0.05;
                 if (voiced) voicedFrames += run == 3 ? 3 : 1;
                 quiet = voiced ? 0 : quiet + 1;
                 if (voiced && first < 0) first = used - Frame * run;

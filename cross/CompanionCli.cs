@@ -13,7 +13,7 @@ namespace CapriDesktop
         {
             if (args.Length < 2)
             {
-                Console.Error.WriteLine("Use --companion state, say, quiet, react, guard, ambient or show.");
+                Console.Error.WriteLine("Use --companion state, say, quiet, react, guard, ambient, show, quick or talk.");
                 return 2;
             }
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Capri");
@@ -52,6 +52,8 @@ namespace CapriDesktop
             else if (command == "guard" && args.Length >= 4) payload = HuskJson.Map("kind", "guard", "name", args[2], "on", args[3] == "on" || args[3] == "true");
             else if (command == "ambient" && args.Length >= 3) payload = HuskJson.Map("kind", "ambient", "event", args[2], "category", args.Length >= 4 ? args[3] : "");
             else if (command == "show" && args.Length >= 3) payload = HuskJson.Map("kind", "show", "target", args[2]);
+            else if (command == "talk" && args.Length >= 3) payload = HuskJson.Map("kind", "talk", "mode", args[2]);
+            else if (command == "quick" && args.Length >= 3) payload = HuskJson.Map("kind", "quick", "action", args[2], "index", args.Length >= 4 ? args[3] : "");
             else
             {
                 Console.Error.WriteLine("That companion command is incomplete.");

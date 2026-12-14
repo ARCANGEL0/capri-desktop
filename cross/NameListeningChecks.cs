@@ -7,9 +7,6 @@ using Avalonia.Controls;
 
 namespace CapriDesktop
 {
-    // Listen for Capri must keep working on Linux desktops that can't report a session lock. Reading an unknown Hyprland
-    // snapshot as locked turned the switch on and then dropped every line she heard. These pin that decision and logind's
-    // read without opening a microphone.
     internal static class NameListeningChecks
     {
         internal static void Checks(Pet pet, List<string> checks)
@@ -45,7 +42,6 @@ namespace CapriDesktop
                     Require(Limbs.SessionLocked() == null, "a desktop without LockedHint was read as locked");
                     Require(asked == "busctl get-property org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session LockedHint",
                         "name listening asked logind something other than its lock hint: " + asked);
-                    // The desktop that broke: no Hyprland to answer, so the switch depends on what logind says.
                     if (HyprlandDesktop.Current == null)
                     {
                         Pet.LockedForNameListening = lockedWas;
@@ -78,8 +74,6 @@ namespace CapriDesktop
             if (!OperatingSystem.IsLinux()) return;
             var lifetimeField = typeof(Pet).GetField("nameLifetime", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             object lifetimeWas = lifetimeField.GetValue(pet);
-            // These groups assert that startup was entered. Keep them at the previous worker's lifetime gate so
-            // a fast decoder configuration failure cannot finish startup before they observe it.
             lifetimeField.SetValue(pet, new TaskCompletionSource().Task);
             try
             {
@@ -93,9 +87,6 @@ namespace CapriDesktop
             HygieneCheck(pet, checks);
         }
 
-        // The verifier reproduced these against the fix branches. They drive the real tick, the real Talk recovery prompt and
-        // the real settings files (a scratch profile through the production Save/ReadSettings), with a gated nameLifetime so a
-        // start attempt is observable without ever opening a microphone.
         private static void VerifierChecks(Pet pet, List<string> checks)
         {
             var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -121,8 +112,10 @@ namespace CapriDesktop
             var barPausedField = typeof(Pet).GetField("nameBarPaused", fields);
             var answersField = typeof(Pet).GetField("answerTurn", fields);
             var shushedField = typeof(Pet).GetField("shushed", fields);
+            var teachingField = typeof(Pet).GetField("teaching", fields);
             var openedField = typeof(Pet).GetField("opened", fields);
             var awayField = typeof(Pet).GetField("away", fields);
+            var napField = typeof(Pet).GetField("napping", fields);
             var startupField = typeof(Pet).GetField("nameStartup", fields);
             var writeBlockedField = typeof(Pet).GetField("settingsWriteBlocked", fields);
             var folderField = typeof(Pet).GetField("folder", fields);
@@ -160,9 +153,7 @@ namespace CapriDesktop
             try
             {
                 pet.Talk.Dismiss();
-                // A scratch profile: the real Save and ReadSettings run against it, never the user's own files.
                 folderField.SetValue(pet, profile);
-                // A start attempt parks on this forever, so no decoder process opens and no async error can race the check.
                 lifetimeField.SetValue(pet, new TaskCompletionSource().Task);
                 shushedField.SetValue(pet, false);
                 openedField.SetValue(pet, true);
@@ -174,18 +165,17 @@ namespace CapriDesktop
                 saved.OwnedAsrManifest = manifest;
 
                 ResetName(pet, fields, saved, opted: true, hold: false, active: false);
-                awayField.SetValue(pet, true);
+                teachingField.SetValue(pet, true);
                 startupField.SetValue(pet, true);
                 Pet.LockedForNameListening = () => null;
                 TickNow(pet, fields, tick);
                 Require((bool)startupField.GetValue(pet), "a barred startup consumed its retry");
                 Require(!started(), "a barred startup opened the microphone");
-                awayField.SetValue(pet, false);
+                teachingField.SetValue(pet, false);
                 TickNow(pet, fields, tick);
                 Require(!(bool)startupField.GetValue(pet), "an unbarred startup did not consume its retry");
-                Require(starting(), "name listening did not start when Capri came back");
+                Require(starting(), "name listening did not start when the bar lifted");
 
-                // Blocker 1: a stale YES after an explicit Stop must not revive the switch, the hold or a later resume.
                 ResetName(pet, fields, saved, opted: false, hold: false, active: false);
                 saved.ListenCapriHold = true;
                 DiskWrite(pet);
@@ -194,7 +184,6 @@ namespace CapriDesktop
                 typeof(Pet).GetMethod("EnableNameListening", fields).Invoke(pet, new object[] { true });
                 Require(pet.Talk.Typing, "the recovery prompt never opened");
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
-                // The Stop is what must win, so the state just after it is the baseline the stale answer may not change.
                 long stoppedEpoch = epoch();
                 string stoppedFiles = hashes();
                 bool stoppedOpted = saved.ListenCapri, stoppedHeld = saved.ListenCapriHold, stoppedPaused = lockPaused();
@@ -213,7 +202,6 @@ namespace CapriDesktop
                 Require(!started(), "an unlock started her after a stale YES behind an explicit Stop");
                 pet.Talk.Dismiss();
 
-                // Blocker 2: a context change under a lost signal must drop the old hold, and it must not come back after a restart.
                 ResetName(pet, fields, saved, opted: true, hold: false, active: true);
                 Pet.LockedForNameListening = () => true;
                 TickNow(pet, fields, tick);
@@ -230,28 +218,21 @@ namespace CapriDesktop
                 TickNow(pet, fields, tick);
                 Require(epoch() == contextEpoch, "a further tick restarted her after the context changed");
 
-                // Blocker 3a: a real lock seen by the generic tick must persist even though the tick's *own* answer is the only
-                // read now, so a later tick (or NameBarred's internal read) turning unknown can't erase it.
                 ResetName(pet, fields, saved, opted: true, hold: false, active: true);
                 SequenceLock(pet, true, null, null);
                 TickNow(pet, fields, tick);
                 Require(!started() && lockPaused() && saved.ListenCapriHold && filesHold() && mirrorHold(),
                     "a lock seen in the tick with an unknown later read was dropped: hold=" + saved.ListenCapriHold + "/" + filesHold() + "/" + mirrorHold());
-                // The next tick reads unknown, and R2 says that changes nothing.
                 TickNow(pet, fields, tick);
                 Require(saved.ListenCapriHold && filesHold() && mirrorHold() && lockPaused(),
                     "a lost signal after the tick's observed lock dropped the hold");
 
-                // Blocker 3b: a relock after the tick's read but before the start's own probe is re-marked, so
-                // the hold survives even when the start refuses and its leading stop cleared the pause.
                 ResetName(pet, fields, saved, opted: true, hold: true, active: false);
                 SequenceLock(pet, true, null);
                 ObserveNow(pet, false);
                 Require(saved.ListenCapriHold && filesHold() && lockPaused(),
                     "a relock during the resume was dropped: hold=" + saved.ListenCapriHold + "/" + filesHold());
 
-                // Blocker 3c: a relock observed at the final async startup gate must persist its hold before the stop, so the
-                // next unlock can resume her. A real gate parks startup exactly where production waits for it.
                 ResetName(pet, fields, saved, opted: true, hold: true, active: false);
                 var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 lifetimeField.SetValue(pet, gate.Task);
@@ -274,9 +255,6 @@ namespace CapriDesktop
                 Require(!started() && lockPaused() && saved.ListenCapriHold && filesHold() && mirrorHold(),
                     "a relock at the final startup gate lost its hold: hold=" + saved.ListenCapriHold + "/" + filesHold() + "/" + mirrorHold());
 
-                // Round 3, B2: the hold carries the context it was taken under, so a microphone change made while Capri was
-                // CLOSED is detected at startup instead of resuming the old pause. A fresh init captures her context, which can
-                // only differ from the persisted one when the hold remembers whose it was.
                 ResetName(pet, fields, saved, opted: true, hold: false, active: true);
                 Pet.LockedForNameListening = () => true;
                 TickNow(pet, fields, tick);
@@ -285,7 +263,6 @@ namespace CapriDesktop
                 Require(!string.IsNullOrEmpty(holdContext), "a persisted hold did not remember the context it was taken under");
                 Require(holdContext == JsonString(Path.Combine(profile, "cross-new.json"), "ListenCapriHoldContext"),
                     "the newer settings copy lost the hold's context, so a rewrite would make the hold stale");
-                // The mic changes while she is closed: only the saved files change, never a live context.
                 Pet.LockedForNameListening = () => null;
                 saved.MicrophoneNode = "changed-while-closed";
                 DiskWrite(pet);
@@ -302,7 +279,6 @@ namespace CapriDesktop
                 TickNow(pet, fields, tick);
                 Require(!started(), "an unlock after startup resumed the microphone under a hold from another context");
 
-                // And a hold written by an older build has no context at all, so it cannot be trusted either.
                 ResetName(pet, fields, saved, opted: true, hold: false, active: false);
                 saved.ListenCapriHold = true;
                 saved.ListenCapriHoldContext = null;
@@ -316,8 +292,6 @@ namespace CapriDesktop
                 Require(JsonString(Path.Combine(profile, "cross.json"), "ListenCapriHoldContext") == null,
                     "a dropped legacy hold left its context behind");
 
-                // Round 3, B3 YesSplit: the YES answer reads null, the hold clears, then the start's guard reads locked, so the
-                // start refuses and its leading stop would leave nothing to resume. The attempt must re-mark the hold.
                 ResetName(pet, fields, saved, opted: false, hold: true, active: false);
                 SequenceLock(pet, null, true, null);
                 typeof(Pet).GetMethod("EnableNameListening", fields).Invoke(pet, new object[] { true });
@@ -327,8 +301,6 @@ namespace CapriDesktop
                 Require(pet.NameListeningStatus == "Paused while the screen is locked.",
                     "a relock at the YES start's guard reported the wrong status: " + pet.NameListeningStatus);
 
-                // Round 3, B3 TransientResume: the tick's read let the resume clear, then the relock lands at the start's
-                // own probe and its re-probe sees nothing at all. The hold must come back anyway.
                 ResetName(pet, fields, saved, opted: true, hold: true, active: false);
                 SequenceLock(pet, true, null);
                 ObserveNow(pet, false);
@@ -337,10 +309,6 @@ namespace CapriDesktop
                 Require(pet.NameListeningStatus == "Paused while the screen is locked.",
                     "a relock that turned unknown during the resume reported the wrong status: " + pet.NameListeningStatus);
 
-                // Round 4, B3 TransientTick: the tick's ONE read must also drive the live decoder's barred flag, not just
-                // the observation and the stop branch. Only a real OwnedNameEars with an inert child (never a microphone)
-                // reaches the steady Update path; the old check parked on nameStarting=true and never ran it, so the second
-                // read inside NameState hid there. The child is /usr/bin/sleep and is stopped in the finally.
                 ResetName(pet, fields, saved, opted: true, hold: false, active: true);
                 var liveEars = new OwnedNameEars((_, _) => System.Diagnostics.Process.Start(
                     new System.Diagnostics.ProcessStartInfo("/usr/bin/sleep", "20")
@@ -383,8 +351,6 @@ namespace CapriDesktop
                     Require(liveTask != null && liveTask.Wait(TimeSpan.FromSeconds(3)), "the inert live-tick worker did not stop");
                 }
 
-                // Round 3, B3 RelockAtAsyncGate (true then null): one gate read is the whole decision, so a lock there is
-                // persisted even if the next answer would have been lost. The steady relock already passes; this pins the split.
                 ResetName(pet, fields, saved, opted: true, hold: true, active: false);
                 var splitGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 lifetimeField.SetValue(pet, splitGate.Task);
@@ -445,37 +411,48 @@ namespace CapriDesktop
 
                 ResetName(pet, fields, saved, opted: true, hold: false, active: true);
                 Pet.LockedForNameListening = () => false;
-                shushedField.SetValue(pet, true);
-                long quietEpoch = epoch();
+                teachingField.SetValue(pet, true);
+                long barEpoch = epoch();
                 TickNow(pet, fields, tick);
-                Require(barPaused() && !started() && epoch() == quietEpoch + 1, "Quiet did not leave name listening resumable");
-                Require(pet.NameListeningStatus == "Name listening paused. It resumes when Capri is awake and unmuted.",
-                    "Quiet reported the wrong pause: " + pet.NameListeningStatus);
-                shushedField.SetValue(pet, false);
+                Require(barPaused() && !started() && epoch() == barEpoch + 1, "a busy mic did not leave name listening resumable");
+                Require(pet.NameListeningStatus == "Name listening paused while her mic is busy. It resumes on its own.",
+                    "a busy mic reported the wrong pause: " + pet.NameListeningStatus);
+                teachingField.SetValue(pet, false);
                 TickNow(pet, fields, tick);
-                Require(started() && starting() && epoch() == quietEpoch + 2 && !barPaused(), "Quiet ending did not resume name listening exactly once");
+                Require(started() && starting() && epoch() == barEpoch + 2 && !barPaused(), "the bar lifting did not resume name listening exactly once");
 
                 ResetName(pet, fields, saved, opted: true, hold: false, active: true);
+                Pet.LockedForNameListening = () => false;
                 shushedField.SetValue(pet, true);
+                awayField.SetValue(pet, true);
+                napField.SetValue(pet, true);
+                long hushedEpoch = epoch();
+                TickNow(pet, fields, tick);
+                Require(started() && !barPaused() && epoch() == hushedEpoch, "Quiet, away or a nap stopped her ears");
+                shushedField.SetValue(pet, false);
+                awayField.SetValue(pet, false);
+                napField.SetValue(pet, false);
+
+                ResetName(pet, fields, saved, opted: true, hold: false, active: true);
+                teachingField.SetValue(pet, true);
                 TickNow(pet, fields, tick);
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
                 long barStoppedEpoch = epoch();
-                shushedField.SetValue(pet, false);
+                teachingField.SetValue(pet, false);
                 TickNow(pet, fields, tick);
                 Require(!started() && !barPaused() && epoch() == barStoppedEpoch &&
                     pet.NameListeningStatus == "Local name listening is off.", "an explicit Stop did not beat the bar pause");
 
                 ResetName(pet, fields, saved, opted: true, hold: false, active: true);
-                shushedField.SetValue(pet, true);
+                teachingField.SetValue(pet, true);
                 TickNow(pet, fields, tick);
                 saved.MicrophoneNode = "changed-bar-mic";
-                shushedField.SetValue(pet, false);
+                teachingField.SetValue(pet, false);
                 TickNow(pet, fields, tick);
                 Require(!started() && !barPaused() &&
                     pet.NameListeningStatus == "The listening context changed. Turn Listen for Capri off and on to resume.",
                     "a changed context revived a bar pause: " + pet.NameListeningStatus);
 
-                // S2: the settings tip must still show the lock limitation after truncation.
                 Mainframe frame = new Mainframe(pet);
                 frame.ShowSettings(true);
                 var note = (Avalonia.Controls.Control)typeof(Mainframe).GetField("nameListeningNote", fields).GetValue(frame);
@@ -519,15 +496,16 @@ namespace CapriDesktop
                 nextIdentityField.SetValue(pet, nextIdentityWas);
                 lockPausedField.SetValue(pet, lockPausedWas);
                 shushedField.SetValue(pet, shushedWas);
+                teachingField.SetValue(pet, false);
                 openedField.SetValue(pet, openedWas);
                 awayField.SetValue(pet, awayWas);
+                napField.SetValue(pet, false);
                 startupField.SetValue(pet, startupWas);
                 try { Directory.Delete(profile, true); } catch (Exception) { }
             }
-            checks.Add("PASS name listening verifier: a startup barred by being away keeps its retry until Capri is back, a stale answer after an explicit Stop changes nothing, a context change under a lost signal drops the old hold for good and a hold remembers the context it was taken under so a change made while Capri was closed is caught at startup, every observed lock persists even when a relock lands at the start gate or turns unknown there, the live tick reads the lock exactly once, decoder update included, and TALK, Quiet and a mic-test bar resume on their own while an explicit Stop or a changed context still wins; the settings tip still shows the lock limitation after truncation");
+            checks.Add("PASS name listening verifier: a startup barred by a busy mic keeps its retry until the bar lifts, Quiet, away and a nap never stop her ears, a stale answer after an explicit Stop changes nothing, a context change under a lost signal drops the old hold for good and a hold remembers the context it was taken under so a change made while Capri was closed is caught at startup, every observed lock persists even when a relock lands at the start gate or turns unknown there, the live tick reads the lock exactly once, decoder update included, and TALK, teaching and a mic-test bar resume on their own while an explicit Stop or a changed context still wins; the settings tip still shows the lock limitation after truncation");
         }
 
-        // The verifier's leak probe: run each group and compare every field, delegate and cache it may touch.
         private static void HygieneCheck(Pet pet, List<string> checks)
         {
             var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
@@ -545,8 +523,6 @@ namespace CapriDesktop
             {
                 var writer = typeof(NameListeningChecks).GetMethod(group, flags);
                 if (writer == null) { leaks.Add(group + ": missing"); continue; }
-                // The verifier's own fixture prelude: a fresh baseline before each group, so a leak can't hide behind a value
-                // that was already what Save writes. Everything the prelude changes is put back after the comparison.
                 object lifetimeBefore = lifetimeField.GetValue(pet);
                 object contextBefore = contextField.GetValue(pet);
                 bool barPausedBefore = (bool)barPausedField.GetValue(pet);
@@ -618,12 +594,10 @@ namespace CapriDesktop
             typeof(Pet).GetField("nameLockPaused", fields).SetValue(pet, hold && opted);
             typeof(Pet).GetField("nameBarPaused", fields).SetValue(pet, false);
             if (active || hold) typeof(Pet).GetField("nameContext", fields).SetValue(pet, typeof(Pet).GetMethod("CaptureNameContext", fields, null, Type.EmptyTypes, null).Invoke(pet, null));
-            // A fixture hold must remember its context like a real one, or the next tick would rightly drop it as stale.
             saved.ListenCapriHoldContext = hold ? HoldContext(pet, fields) : null;
             DiskWrite(pet);
         }
 
-        // The context a real hold would persist right now, for fixtures that build a held state by hand.
         private static string HoldContext(Pet pet, System.Reflection.BindingFlags fields)
         {
             return (string)typeof(Pet).GetMethod("NameHoldContext", fields, null, Type.EmptyTypes, null).Invoke(pet, null);
@@ -693,9 +667,6 @@ namespace CapriDesktop
             return File.Exists(path) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) : "missing";
         }
 
-        // The last lens captures found that a present Hyprland desktop with no snapshot skipped logind entirely, that a relock
-        // between the tick's read and the resume's own start probe left no hold behind, that the tick could read the lock twice
-        // and lose it in between, and that recovery messages still said "turn on" under an already-on switch.
         private static void LensChecks(Pet pet, List<string> checks)
         {
             var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -747,8 +718,6 @@ namespace CapriDesktop
                 saved.MicrophoneNode = "check-node";
                 saved.MicrophoneFingerprint = "check-fp";
 
-                // Finding 1: no snapshot must defer to logind, never stand in for a missing answer. Smoke has no Hyprland
-                // session, so the branch runs through LockedFromDesktop with real HyprlandSnapshot values and a logind seam.
                 Func<bool?> logind = () => true;
                 Require(Pet.LockedFromDesktop(null, logind) == true, "a missing Hyprland snapshot stopped before asking logind for a lock");
                 logind = () => false;
@@ -759,8 +728,6 @@ namespace CapriDesktop
                 Require(Pet.LockedFromDesktop(Hyprland(false), logind) == false, "a live snapshot deferred to logind instead of answering");
                 Require(Pet.LockedFromDesktop(Hyprland(true), () => false) == true, "a locked live snapshot was overridden by logind");
 
-                // And the production seam itself defers. Smoke has no Hyprland session, so its snapshot is absent and this
-                // exercises the fallback: whatever logind says must come through instead of the old silent null.
                 if (HyprlandDesktop.Current == null)
                 {
                     Music.Run = (file, args) => "b true\n";
@@ -774,9 +741,6 @@ namespace CapriDesktop
                     Require(Pet.LockedForNameListening() == null, "the production lock seam invented a lock answer when neither Hyprland nor logind answered");
                 }
 
-                // Finding 2: a relock landing between the resume's eligibility check and the start's own bar check leaves no
-                // hold behind, so a later unlock can never resume her. The seam answers unlocked to that eligibility read and
-                // locked from then on, which is exactly a screen locking inside StartNameListening.
                 saved.ListenCapri = true;
                 saved.ListenCapriHold = true;
                 saved.ListenCapriHoldContext = HoldContext(pet, fields);
@@ -786,8 +750,6 @@ namespace CapriDesktop
                 stoppedField.SetValue(pet, true);
                 contextField.SetValue(pet, null);
                 pet.Talk.Dismiss();
-                // The tick's own read is the resume's eligibility answer, so only the start's probe and its specified
-                // re-probe read here; a relock landing in that gap must still come back as a hold.
                 int reads = 0;
                 Pet.LockedForNameListening = delegate { reads++; return true; };
                 long relockEpoch = epoch();
@@ -805,7 +767,6 @@ namespace CapriDesktop
                 contextField.SetValue(pet, null);
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
 
-                // Finding 3: the tick reads the lock twice, so a change between the reads must still pause her as a lock.
                 writeBlockedField.SetValue(pet, true);
                 Program.Smoke = null;
                 try
@@ -816,8 +777,6 @@ namespace CapriDesktop
                     saved.MicrophoneFingerprint = "check-fp";
                     lockPausedField.SetValue(pet, false);
                     stoppedField.SetValue(pet, false);
-                    // A single read per tick now feeds both the observation and the stop branch, so one locked answer is all
-                    // it takes; there is no second read that could disagree.
                     contextField.SetValue(pet, null);
                     Pet.LockedForNameListening = () => true;
                     tick.Invoke(pet, null);
@@ -835,19 +794,17 @@ namespace CapriDesktop
                 }
                 contextField.SetValue(pet, null);
 
-                // Finding 4: every message sent while the switch stays on must say off and on, never "turn on".
                 saved.ListenCapri = true;
                 saved.ListenCapriHold = false;
                 lockPausedField.SetValue(pet, false);
                 stoppedField.SetValue(pet, true);
                 contextField.SetValue(pet, null);
-                // Quiet is the bar here, and the lock must read unlocked or its own pause would win the status.
                 Pet.LockedForNameListening = () => false;
-                typeof(Pet).GetField("shushed", fields).SetValue(pet, true);
+                typeof(Pet).GetField("teaching", fields).SetValue(pet, true);
                 startListening.Invoke(pet, null);
-                Require(pet.NameListeningStatus == "Name listening paused. It resumes when Capri is awake and unmuted.",
+                Require(pet.NameListeningStatus == "Name listening paused while her mic is busy. It resumes on its own.",
                     "the barred refusal still told the user to turn on an already-on switch: " + pet.NameListeningStatus);
-                typeof(Pet).GetField("shushed", fields).SetValue(pet, false);
+                typeof(Pet).GetField("teaching", fields).SetValue(pet, false);
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
                 Require(pet.NameListeningStatus == "Local name listening is off.",
                     "the user's own off switch stopped saying to turn it on: " + pet.NameListeningStatus);
@@ -859,7 +816,6 @@ namespace CapriDesktop
                 Pet.LockedForNameListening = () => false;
                 stoppedField.SetValue(pet, false);
                 statusField.SetValue(pet, "Starting local name listening…");
-                // The real tick returns at once in smoke, so this one drive swaps smoke out and restores it in finally.
                 writeBlockedField.SetValue(pet, true);
                 Program.Smoke = null;
                 try { tick.Invoke(pet, null); }
@@ -874,7 +830,7 @@ namespace CapriDesktop
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
                 Program.Smoke = smokeWas;
                 writeBlockedField.SetValue(pet, writeBlockedWas);
-                typeof(Pet).GetField("shushed", fields).SetValue(pet, false);
+                typeof(Pet).GetField("teaching", fields).SetValue(pet, false);
                 Pet.LockedForNameListening = lockedWas;
                 Music.Run = runWas;
                 Limbs.LockClock = nowWas;
@@ -896,10 +852,6 @@ namespace CapriDesktop
             checks.Add("PASS name listening lenses: a present Hyprland desktop with no snapshot defers to logind instead of dropping the signal, a relock during the resume keeps a hold that a later unlock can use, a tick reads the lock once and still pauses her as a lock, and every message sent while the switch stays on says off and on");
         }
 
-        // A late review found three gaps in the lock work: a hold recorded after the listening context changed, a recovery
-        // answer that spent the hold when the lock turned true mid-prompt, and an activation note emitted before a refused
-        // start. It also found that driving ObserveNameLock alone would pass even if the tick stopped polling while paused.
-        // These drive the real seams each finding names, with everything restored.
         private static void ReviewChecks(Pet pet, List<string> checks)
         {
             var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -921,6 +873,7 @@ namespace CapriDesktop
             var captureContext = typeof(Pet).GetMethod("CaptureNameContext", fields, null, Type.EmptyTypes, null);
             var answersField = typeof(Pet).GetField("answerTurn", fields);
             var shushedField = typeof(Pet).GetField("shushed", fields);
+            var teachingField = typeof(Pet).GetField("teaching", fields);
             var writeBlockedField = typeof(Pet).GetField("settingsWriteBlocked", fields);
             var tick = typeof(Pet).GetMethod("TickNameListening", fields, null, Type.EmptyTypes, null);
             var enable = typeof(Pet).GetMethod("EnableNameListening", fields, null, new[] { typeof(bool) }, null);
@@ -950,13 +903,10 @@ namespace CapriDesktop
             {
                 pet.Talk.Dismiss();
                 Pet.LockedForNameListening = () => false;
-                // Check that an unlock starts listening while the decoder remains parked, as in the other lock checks.
                 lifetimeField.SetValue(pet, new TaskCompletionSource().Task);
                 saved.MicrophoneNode = "check-node";
                 saved.MicrophoneFingerprint = "check-fp";
 
-                // Finding 1: a context change while the screen is locked must not become a resumable pause. Her recorded context
-                // is a real one captured here, then the selected microphone changes so the recorded context no longer matches.
                 saved.ListenCapri = true;
                 saved.ListenCapriHold = false;
                 lockPausedField.SetValue(pet, false);
@@ -979,8 +929,6 @@ namespace CapriDesktop
                 Require(!started(), "an unlock restarted her after the listening context changed");
                 Require(epoch() == changedEpoch + 1, "an unlock moved her epoch after the listening context changed");
 
-                // The same must hold while she is already paused by a lock: a changed context clears that hold too, so its
-                // unlock can't re-arm the microphone either.
                 saved.ListenCapri = true;
                 saved.ListenCapriHold = true;
                 lockPausedField.SetValue(pet, true);
@@ -990,7 +938,6 @@ namespace CapriDesktop
                 pet.ObserveNameLock(true);
                 Require(!saved.ListenCapriHold && !holdSaved(), "a held pause survived a changed listening context");
                 Require(!lockPaused(), "a held pause stayed resumable after a changed listening context");
-                // She was already stopped, so dropping the hold is the whole job: no extra stop, no extra save churn.
                 Require(epoch() == pausedEpoch, "a changed context moved her epoch while she was already stopped");
                 Pet.LockedForNameListening = () => false;
                 pet.ObserveNameLock(false);
@@ -1003,7 +950,6 @@ namespace CapriDesktop
                 contextField.SetValue(pet, null);
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
 
-                // Finding 2: the lock can turn true while the warning is up, so the answer must re-check it, not spend the hold.
                 saved.ListenCapri = false;
                 saved.ListenCapriHold = true;
                 saved.MicrophoneNode = "check-node";
@@ -1024,22 +970,20 @@ namespace CapriDesktop
                 Pet.LockedForNameListening = () => false;
                 pet.ObserveNameLock(false);
                 Require(started() && starting(), "the hold kept by answering YES never resumed her on a detected unlock");
-                // The saved projection too, so a lost write can't leave her paused after a restart.
                 Require(!Pet.Newest(pet.Saved).ListenCapriHold, "the resumed hold was not cleared in the saved copy, so a restart would pause her");
                 Require(!holdSaved(), "the resumed hold was still written to cross.json");
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
 
-                // Finding 3: the limitation note belongs only to an activation that really begins capture, never a refused one.
                 saved.ListenCapri = false;
                 saved.ListenCapriHold = false;
                 lockPausedField.SetValue(pet, false);
-                shushedField.SetValue(pet, true);
+                teachingField.SetValue(pet, true);
                 pet.Talk.Dismiss();
                 int quietAnswers = answers();
                 enable.Invoke(pet, new object[] { true });
-                Require(!started(), "a muted activation started listening");
+                Require(!started(), "a barred activation started listening");
                 Require(answers() == quietAnswers, "the limitation note showed for an activation that never started: " + (answers() - quietAnswers));
-                shushedField.SetValue(pet, false);
+                teachingField.SetValue(pet, false);
                 pet.Talk.Dismiss();
                 saved.ListenCapri = false;
                 quietAnswers = answers();
@@ -1049,9 +993,6 @@ namespace CapriDesktop
                     "a real activation lost its limitation note: " + pet.Talk.Reply);
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
 
-                // Finding 5: the app's own tick is what makes a lock pause resumable, so drive the real TickNameListening while
-                // held. Smoke's ticks are off and a real write must not reach the user's profile, so both are swapped out and
-                // restored around this block only.
                 writeBlockedField.SetValue(pet, true);
                 Program.Smoke = null;
                 try
@@ -1104,6 +1045,7 @@ namespace CapriDesktop
                 startupField.SetValue(pet, startupWas);
                 statusField.SetValue(pet, statusWas);
                 shushedField.SetValue(pet, shushedWas);
+                teachingField.SetValue(pet, false);
                 contextField.SetValue(pet, contextWas);
                 lifetimeField.SetValue(pet, lifetimeWas);
                 lockPausedField.SetValue(pet, lockPausedWas);
@@ -1113,10 +1055,6 @@ namespace CapriDesktop
             checks.Add("PASS name listening review: a context change while the screen is locked drops the hold and never resumes on unlock, the recovery answer re-checks the lock and keeps the hold for a later unlock, the limitation note shows only for an activation that really starts and never for a refused one, and the real tick keeps polling while held so a detected unlock resumes her exactly once");
         }
 
-        // A missing Hyprland snapshot was read as locked, and with the hold persisted that wrote a false lock to disk that
-        // survived a restart. These pin the real mapping from a Hyprland snapshot to a lock answer, and pin that a lock never
-        // outranks an explicit Stop. Smoke has no Hyprland session, so the live VisualSnapshot read isn't reachable here; the
-        // mapper it feeds is the production decision, and is driven with real HyprlandSnapshot values.
         private static void CorrectionChecks(Pet pet, List<string> checks)
         {
             var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -1161,12 +1099,10 @@ namespace CapriDesktop
                 Pet.LockedForNameListening = lockedWas;
                 pet.SettingsChanged += counted;
 
-                // Blocker 1: a desktop that answers no snapshot is one that can't report a lock, so it never holds her.
                 Require(Pet.LockedFromSnapshot(null) == null, "an absent Hyprland snapshot was read as a lock");
                 Require(Pet.LockedFromSnapshot(Hyprland(true)) == true, "a Hyprland snapshot that reported a lock was not honored");
                 Require(Pet.LockedFromSnapshot(Hyprland(false)) == false, "an unlocked Hyprland snapshot was read as locked");
 
-                // And that answer must never reach disk as a hold, which a restart would then trust.
                 saved.ListenCapri = true;
                 saved.ListenCapriHold = false;
                 stoppedField.SetValue(pet, false);
@@ -1177,7 +1113,6 @@ namespace CapriDesktop
                 Require(saves == savesBefore, "an absent Hyprland snapshot asked her to save settings");
                 Require(started(), "an absent Hyprland snapshot stopped name listening");
 
-                // Blocker 2: an explicit Stop outranks any lock, so a later unlock can't bring her back.
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
                 long stoppedEpoch = epoch();
                 saved.ListenCapri = true;
@@ -1196,7 +1131,6 @@ namespace CapriDesktop
                 Require(epoch() == stoppedEpoch, "an unlock moved her epoch after an explicit Stop");
                 Require(pet.NameListeningStatus == "Local name listening is off.", "an unlock churned her status after an explicit Stop: " + pet.NameListeningStatus);
 
-                // A real lock while she listens still pauses her, and the unlock brings her back once.
                 saved.ListenCapri = true;
                 saved.ListenCapriHold = false;
                 stoppedField.SetValue(pet, false);
@@ -1217,10 +1151,8 @@ namespace CapriDesktop
                 Require(pet.Talk.Reply == null, "an automatic resume showed the activation warning");
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
 
-                // A hold saved across a restart is a lock pause, so its detected unlock still resumes her exactly once.
                 saved.ListenCapri = true;
                 saved.ListenCapriHold = true;
-                // A real hold remembers its context, or startup rightly treats it as stale from another profile.
                 saved.ListenCapriHoldContext = typeof(Pet).GetMethod("NameHoldContext", fields, null, Type.EmptyTypes, null).Invoke(pet, null) as string;
                 typeof(Pet).GetMethod("InitializeNameListening", fields).Invoke(pet, null);
                 long restartEpoch = epoch();
@@ -1235,7 +1167,6 @@ namespace CapriDesktop
                 Require(epoch() == restartEpoch + 1, "a saved hold's unlock did not move her epoch exactly once");
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
 
-                // Blocker 2 again, through the switch: a lock seen with the switch on leaves her resumable, never running.
                 saved.ListenCapri = false;
                 saved.ListenCapriHold = true;
                 saved.ListenCapriHoldContext = HoldContext(pet, fields);
@@ -1248,9 +1179,6 @@ namespace CapriDesktop
                 Require(started() && (bool)startingField.GetValue(pet), "the switch's lock pause never resumed on a detected unlock");
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
 
-                // S2 sequencing: the limitation note only belongs on the path that really starts listening. With no microphone
-                // picked she routes to the chooser instead, so the note must never be emitted and replaced by the chooser's own
-                // line before it can render. Answer turns count emissions, because the chooser overwrites Talk.Reply either way.
                 var answersField = typeof(Pet).GetField("answerTurn", fields);
                 Func<int> answers = () => (int)answersField.GetValue(pet);
                 saved.ListenCapri = false;
@@ -1264,14 +1192,10 @@ namespace CapriDesktop
                 Require(saved.ListenCapri, "the switch with no microphone did not save the opt-in");
                 Require(answers() == answeredBefore + 1,
                     "the limitation note was emitted before the microphone chooser took over: " + (answers() - answeredBefore));
-                // The chooser's own first line, so a generic error can't stand in for it. Its numbered choices arrive from the
-                // detached pw-dump inventory, which smoke can't run here, so they are not asserted; the first line is the part
-                // that proves the chooser took over the reply.
                 Require(pet.Talk.Reply == "Checking available physical microphones…",
                     "the microphone chooser's own line was replaced or lost: " + pet.Talk.Reply);
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
 
-                // And it still shows, as one line, when a microphone is picked so she really starts listening.
                 saved.ListenCapri = false;
                 saved.ListenCapriHold = false;
                 saved.MicrophoneNode = "check-node";
@@ -1300,7 +1224,6 @@ namespace CapriDesktop
                 startingField.SetValue(pet, startingWas);
                 startupField.SetValue(pet, startupWas);
                 statusField.SetValue(pet, statusWas);
-                // After the Stop above, which clears it: a paused state left over from before this check is put back too.
                 typeof(Pet).GetField("nameLockPaused", fields).SetValue(pet, lockPausedWas);
                 typeof(Pet).GetField("nameContext", fields).SetValue(pet, contextWas);
                 if (BeforePlaybackField() != null) BeforePlaybackField().SetValue(null, playbackWas);
@@ -1317,9 +1240,6 @@ namespace CapriDesktop
                 Array.Empty<HyprlandWindow>(), new Avalonia.Point(20, 20), 0, locked, 0);
         }
 
-        // A held lock keeps her paused, and only a detected unlock (never a lost answer) brings her back. These drive the state
-        // machine directly: smoke's ticks are off, and the selected mic and fingerprint only have to be present for the start to
-        // reach its decoder check without opening a microphone.
         private static void HoldChecks(Pet pet, List<string> checks)
         {
             var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -1333,8 +1253,8 @@ namespace CapriDesktop
             var startupField = typeof(Pet).GetField("nameStartup", fields);
             var statusField = typeof(Pet).GetField("nameStatus", fields);
             var shushedField = typeof(Pet).GetField("shushed", fields);
+            var teachingField = typeof(Pet).GetField("teaching", fields);
             var stop = typeof(Pet).GetMethod("StopNameListening", fields, null, new[] { typeof(string) }, null);
-            // The switch's own body, behind SetNameListening's platform and smoke guards: the same code, driven here.
             var enable = typeof(Pet).GetMethod("EnableNameListening", fields, null, new[] { typeof(bool) }, null);
             Action<bool> switchOn = on => enable.Invoke(pet, new object[] { on });
             bool stoppedWas = (bool)stoppedField.GetValue(pet), startingWas = (bool)startingField.GetValue(pet);
@@ -1358,7 +1278,6 @@ namespace CapriDesktop
                 stoppedField.SetValue(pet, false);
                 pet.SettingsChanged += counted;
 
-                // A real lock holds her and stops the worker, and a lost answer after it never counts as an unlock.
                 pet.ObserveNameLock(true);
                 Require(pet.Saved.ListenCapriHold, "a locked screen did not hold name listening");
                 Require(!started(), "a locked screen did not stop name listening");
@@ -1371,7 +1290,6 @@ namespace CapriDesktop
                 Require(!started(), "a lost lock answer resumed name listening");
                 Require(pet.NameListeningStatus == "Paused while the screen is locked.", "a lost lock answer changed her pause: " + pet.NameListeningStatus);
 
-                // A detected unlock asks her back, and an automatic resume never shows the activation warning.
                 Pet.LockedForNameListening = () => false;
                 pet.ObserveNameLock(false);
                 Require(!pet.Saved.ListenCapriHold, "a detected unlock kept the hold");
@@ -1381,17 +1299,15 @@ namespace CapriDesktop
                 Require(pet.Talk.Reply == null, "an automatic resume showed the activation warning");
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
 
-                // Any other bar keeps her held instead of forcing a start.
                 stoppedField.SetValue(pet, false);
                 pet.ObserveNameLock(true);
-                shushedField.SetValue(pet, true);
+                teachingField.SetValue(pet, true);
                 pet.ObserveNameLock(false);
-                Require(pet.Saved.ListenCapriHold, "an unlock dropped the hold while Quiet kept her barred");
-                Require(!started(), "an unlock started her while Quiet kept her barred");
-                shushedField.SetValue(pet, false);
+                Require(pet.Saved.ListenCapriHold, "an unlock dropped the hold while a busy mic kept her barred");
+                Require(!started(), "an unlock started her while a busy mic kept her barred");
+                teachingField.SetValue(pet, false);
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
 
-                // A saved hold skips the startup start and says why, instead of looking like a fresh off switch.
                 saved.ListenCapri = true;
                 saved.ListenCapriHold = true;
                 saved.ListenCapriHoldContext = HoldContext(pet, fields);
@@ -1400,7 +1316,6 @@ namespace CapriDesktop
                 Require(pet.NameListeningStatus == "Paused after a locked screen. Turn Listen for Capri off and on, or unlock, to bring her back.",
                     "a saved lock hold reported the wrong startup: " + pet.NameListeningStatus);
 
-                // Turning the switch on after a hold probes the lock again: an unlocked desktop resumes and says what can't be known.
                 saved.ListenCapri = false;
                 saved.ListenCapriHold = true;
                 Pet.LockedForNameListening = () => false;
@@ -1414,7 +1329,6 @@ namespace CapriDesktop
                     "the manual resume did not say what she can't always know: " + pet.Talk.Reply);
                 stop.Invoke(pet, new object[] { "Local name listening is off." });
 
-                // A lock still observed turns the switch on but keeps her paused.
                 saved.ListenCapri = false;
                 saved.ListenCapriHold = true;
                 Pet.LockedForNameListening = () => true;
@@ -1424,7 +1338,6 @@ namespace CapriDesktop
                 Require(!started(), "turning the switch on with a lock observed started her");
                 Require(pet.NameListeningStatus == "Paused while the screen is locked.", "the paused switch reported the wrong state: " + pet.NameListeningStatus);
 
-                // An unknown lock asks first: NO keeps her paused and off, YES resumes, and the warning is the agreed one.
                 saved.ListenCapri = false;
                 saved.ListenCapriHold = true;
                 Pet.LockedForNameListening = () => null;
@@ -1444,9 +1357,7 @@ namespace CapriDesktop
                 Require(pet.Saved.ListenCapri, "answering YES to the unknown-lock warning did not turn the opt-in on");
                 Require(started() && starting(), "answering YES to the unknown-lock warning did not start her");
                 Require(pet.NameListeningStatus == "Starting local name listening…", "answering YES reported the wrong start: " + pet.NameListeningStatus);
-                // Talk is always built with her, so the null-Talk guard on this warning has no reachable state to check.
 
-                // The hold is saved in cross.json, so a restart remembers it, and an older copy rewriting that file can't drop it.
                 Settings held = new Settings { ListenCapri = true, ListenCapriHold = true, ListenCapriHoldContext = "hold-context" };
                 Settings reread;
                 using (MemoryStream stream = new MemoryStream())
@@ -1479,7 +1390,7 @@ namespace CapriDesktop
                 startupField.SetValue(pet, startupWas);
                 statusField.SetValue(pet, statusWas);
                 shushedField.SetValue(pet, shushedWas);
-                // After the Stop above, which clears it: a paused state left over from before this check is put back too.
+                teachingField.SetValue(pet, false);
                 typeof(Pet).GetField("nameLockPaused", fields).SetValue(pet, lockPausedWas);
                 typeof(Pet).GetField("nameContext", fields).SetValue(pet, contextWas);
                 if (BeforePlaybackField() != null) BeforePlaybackField().SetValue(null, playbackWas);
