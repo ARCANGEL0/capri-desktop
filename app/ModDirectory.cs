@@ -902,31 +902,45 @@ namespace CapriDesktop
             return sb.ToString();
         }
 
+        internal static string SubmissionKind(Mod mod)
+        {
+            return mod.Pack != null ? "companion" : mod.Code ? "code" : mod.Skin ? "skin" : mod.Skill ? "skill" : mod.Plugin ? "plugin" : "settings";
+        }
+
         internal static ModSubmitResult SubmitDirect(Mod mod, string username, string about, string previewPath)
         {
             if (mod == null || string.IsNullOrEmpty(mod.Path) || !File.Exists(mod.Path))
                 return new ModSubmitResult { Ok = false, Message = "Couldn't find your mod file on disk." };
             string user = (username ?? "").Trim();
-            if (user.Length < 2 || user.Length > 32)
-                return new ModSubmitResult { Ok = false, Message = "Enter a username (2–32 characters)." };
+            if (!Regex.IsMatch(user, @"\A[A-Za-z0-9][A-Za-z0-9._ -]{1,31}\z"))
+                return new ModSubmitResult { Ok = false, Message = "Start with a letter or number. Use 2–32 letters, numbers, spaces, dots, underscores or hyphens." };
             string id = (mod.File != null ? mod.File.Id : null) ?? Path.GetFileNameWithoutExtension(mod.Path);
             id = Regex.Replace(id.Trim().ToLowerInvariant(), @"[^a-z0-9-]+", "-").Trim('-');
             if (id.Length < 2) id = "mod-" + id;
             if (id.Length > 48) id = id.Substring(0, 48).TrimEnd('-');
             string name = (mod.File != null && !string.IsNullOrEmpty(mod.File.Name)) ? mod.File.Name.Trim() : id;
-            string kind = mod.Code ? "code" : mod.Skin ? "skin" : mod.Skill ? "skill" : mod.Plugin ? "plugin" : "settings";
+            string kind = SubmissionKind(mod);
 
             byte[] modBytes;
-            try { modBytes = File.ReadAllBytes(mod.Path); }
+            try
+            {
+                if (new FileInfo(mod.Path).Length > 5 * 1024 * 1024)
+                    return new ModSubmitResult { Ok = false, Message = "Mod file is over 5 MB. Use Fork capri-mods instead." };
+                modBytes = File.ReadAllBytes(mod.Path);
+            }
             catch (Exception error) { return new ModSubmitResult { Ok = false, Message = "Couldn't read mod file: " + error.Message }; }
             if (modBytes.Length > 5 * 1024 * 1024)
                 return new ModSubmitResult { Ok = false, Message = "Mod file is over 5 MB — use Fork capri-mods instead." };
 
             string previewB64 = null;
-            if (!string.IsNullOrEmpty(previewPath) && File.Exists(previewPath))
+            if (!string.IsNullOrEmpty(previewPath))
             {
                 try
                 {
+                    if (!File.Exists(previewPath))
+                        return new ModSubmitResult { Ok = false, Message = "Your preview moved. Pick it again or remove it." };
+                    if (new FileInfo(previewPath).Length > 2 * 1024 * 1024)
+                        return new ModSubmitResult { Ok = false, Message = "Preview image must be under 2 MB." };
                     byte[] pBytes = File.ReadAllBytes(previewPath);
                     if (pBytes.Length > 2 * 1024 * 1024)
                         return new ModSubmitResult { Ok = false, Message = "Preview image must be under 2 MB." };
@@ -950,7 +964,7 @@ namespace CapriDesktop
             try
             {
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://capri-reactions.lachydotmcg.workers.dev/mods/submit");
+                HttpWebRequest req = (HttpWebRequest)NetGate.Open("https://capri-reactions.lachydotmcg.workers.dev/mods/submit");
                 req.Method = "POST";
                 req.UserAgent = "Capri-Desktop";
                 req.ContentType = "application/json";
@@ -958,12 +972,12 @@ namespace CapriDesktop
                 req.ReadWriteTimeout = 30000;
                 byte[] body = Encoding.UTF8.GetBytes(json.ToString());
                 req.ContentLength = body.Length;
-                using (Stream s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+                using (Stream s = NetGate.Stream(req)) s.Write(body, 0, body.Length);
                 int status = 0;
                 string raw = null;
                 try
                 {
-                    using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                    using (HttpWebResponse resp = (HttpWebResponse)NetGate.Response(req))
                     {
                         status = (int)resp.StatusCode;
                         using (StreamReader r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) raw = r.ReadToEnd();
@@ -989,7 +1003,8 @@ namespace CapriDesktop
                     }
                     catch (Exception) { }
                 }
-                if (status == 200 && reply != null && reply.Ok && !string.IsNullOrEmpty(reply.PrUrl))
+                if (status == 200 && reply != null && reply.Ok && reply.PrNumber > 0
+                    && reply.PrUrl == Page + "/pull/" + reply.PrNumber.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     return new ModSubmitResult { Ok = true, PrUrl = reply.PrUrl, PrNumber = reply.PrNumber };
                 string msg = (reply != null && !string.IsNullOrEmpty(reply.Message)) ? reply.Message
                     : (reply != null && !string.IsNullOrEmpty(reply.Error)) ? reply.Error
@@ -1027,12 +1042,12 @@ namespace CapriDesktop
         private static byte[] Fetch(string url, long most, int wait, int readWait)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(url, "mods");
             request.UserAgent = "Capri-Desktop";
             request.Accept = url.Contains("/blobs/") ? "application/vnd.github.raw+json" : "application/vnd.github+json";
             request.Timeout = wait;
             request.ReadWriteTimeout = readWait;
-            using (WebResponse response = request.GetResponse())
+            using (WebResponse response = NetGate.Response(request))
             using (Stream body = response.GetResponseStream())
             using (MemoryStream kept = new MemoryStream())
             {
@@ -1050,15 +1065,15 @@ namespace CapriDesktop
         private static byte[] Push(string url, string json)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(url, "mods");
             request.Method = "POST";
             request.UserAgent = "Capri-Desktop";
             request.ContentType = "application/json";
             request.Timeout = 15000;
             request.ReadWriteTimeout = 15000;
             byte[] sent = Encoding.UTF8.GetBytes(json);
-            using (Stream body = request.GetRequestStream()) body.Write(sent, 0, sent.Length);
-            using (WebResponse response = request.GetResponse())
+            using (Stream body = NetGate.Stream(request)) body.Write(sent, 0, sent.Length);
+            using (WebResponse response = NetGate.Response(request))
             using (Stream body = response.GetResponseStream())
             using (MemoryStream kept = new MemoryStream())
             {

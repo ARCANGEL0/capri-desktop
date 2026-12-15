@@ -459,6 +459,8 @@ namespace CapriDesktop
             string gnome = Music.Run("dbus-send", new[] { "--session", "--print-reply", "--dest=org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core", "org.gnome.Mutter.IdleMonitor.GetIdletime" });
             Match idle = gnome == null ? Match.Empty : Regex.Match(gnome, @"uint64\s+(\d+)");
             if (idle.Success) return long.Parse(idle.Groups[1].Value) / 1000.0;
+            double wayland = WaylandIdle.Seconds();
+            if (wayland >= 0) return wayland;
             if (Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") != null) return -1;
             string x11 = Music.Run("xprintidle", new string[0]);
             long milliseconds;
@@ -688,6 +690,7 @@ namespace CapriDesktop
                 return "Couldn't find a system monitor. Install " + ((Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").ToLowerInvariant().Contains("kde") ? "plasma-systemmonitor" : "a system monitor") + ", then ask again.";
             }
             if (name == "show_desktop" && !mac && Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") == null && Music.Run("wmctrl", new[] { "-k", "on" }) != null) return "Showed the desktop.";
+            if (!mac && Array.IndexOf(LinuxShortcuts.Names, name) >= 0) return LinuxShortcuts.Press(name);
             return null;
         }
 

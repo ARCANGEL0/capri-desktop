@@ -55,6 +55,7 @@ namespace CapriDesktop
         private bool shown;
         private PixelRect panelOnScreen;
         private PixelSize sized;
+        internal Rect GifBox, PageBox;
 
         internal BubbleChat()
         {
@@ -206,14 +207,17 @@ namespace CapriDesktop
             double room = Math.Min(area.Height / scale * 0.6, space) - FrameHeight(14) - (PadTop + YouGap + PadBottom);
             int you = Math.Max(1, Math.Min(rows.Count, (int)Math.Floor(room / LineHigh) - 1));
             heardRows = rows.GetRange(rows.Count - you, you);
-            room -= you * LineHigh;
+            room -= you * LineHigh + Sheet.GifSpace;
             int fits = Math.Max(1, (int)Math.Floor(room / LineHigh));
             int want = Math.Min((int)goal, (int)display + 1);
             int visible = want <= 0 ? 1 : LineOf(want - 1) + 1;
             int shownLines = Math.Min(visible, fits);
             firstLine = visible - shownLines;
-            target = BodyFor(you, shownLines);
-            int capacity = Math.Max(1, (int)Math.Floor(((body - 14) * Art - PadTop - you * LineHigh - YouGap - PadBottom) / LineHigh + 0.02));
+            target = BodyFor(you, shownLines) + Sheet.GifSpace / Art;
+            GifFrames gif = Sheet.Gif;
+            GifBox = gif == null || Sheet.GifFrame < 0 ? new Rect() : new Rect(PadSide, Math.Round(PadTop + you * LineHigh + YouGap + shownLines * LineHigh + 6), gif.Shown.Width, gif.Shown.Height);
+            PageBox = new Rect(0, 0, PageWidth, (target - 14) * Art);
+            int capacity = Math.Max(1, (int)Math.Floor(((body - 14) * Art - PadTop - you * LineHigh - YouGap - PadBottom - Sheet.GifSpace) / LineHigh + 0.02));
             int lastLine = firstLine + capacity;
             double limit = lastLine < lines.Count ? lines[lastLine].Start : text.Length;
             bool ready = motion.Stage == NativeEditorMotion.Phase.Open || (motion.Stage == NativeEditorMotion.Phase.Opening && motion.Frame >= 40);
@@ -296,6 +300,7 @@ namespace CapriDesktop
             }
             if (!untyping && (display + 0.5 < goal || Sheet.CursorOn))
                 c.FillRectangle(new SolidColorBrush(Green), new Rect(cursorX + 1, cursorY + 3, cw * 0.85, LineHigh - 6));
+            if (GifBox.Width > 0 && Sheet.Gif != null && Sheet.GifFrame >= 0) c.DrawImage(Sheet.Gif.Frame(Sheet.GifFrame), GifBox);
         }
 
         private static void Flush(DrawingContext c, StringBuilder run, int col, double y, Typeface face, Color colour, double cw)

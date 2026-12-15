@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
@@ -181,7 +182,7 @@ namespace CapriDesktop
         private static int PoseOf(HoloCallView view, double now)
         {
             if (view == null) return Idle;
-            if (view.Speaking) return HoloCallCanvas.Flap(now / 1000) ? Speaking : Idle;
+            if (view.Speaking) return HoloCallView.Flap(now / 1000) ? Speaking : Idle;
             return view.Thinking ? Thinking : Idle;
         }
 
@@ -305,7 +306,7 @@ namespace CapriDesktop
         private static string Status(HoloCallView view)
         {
             if (view == null) return "IDLE";
-            return HoloCallCanvas.StatusOf(view);
+            return HoloCallView.StatusOf(view);
         }
 
         private void Portrait(GlassCanvas g, RectangleF all, HoloCallView view)
@@ -364,6 +365,14 @@ namespace CapriDesktop
                     plate.Face[i] = null;
                 }
             }
+        }
+
+        internal static void ArtChecks(List<string> checks)
+        {
+            foreach (string pose in poseNames)
+                using (Stream stream = typeof(GlassCapri).Assembly.GetManifestResourceStream("Capri.Holocall." + pose + ".png"))
+                    if (stream == null) throw new Exception("Her Holocall picture " + pose + " isn't in this build.");
+            checks.Add("PASS her Holocall pictures are in the Mac and Linux build, so her portrait shows in her Mainframe and calls");
         }
     }
 }

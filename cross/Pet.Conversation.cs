@@ -9,13 +9,13 @@ namespace CapriDesktop
         private const double FollowUpPatience = 10, FollowUpSettle = 0.6;
         private bool conversing, followingUp;
         private double conversationStarted, replyFinishedAt = -1, quietSince = -1, listenAt = -1;
-        private HoloCallWindow holoCall;
+        private LiveCallWindow liveCall;
         private bool teleporting, hiddenForCall;
         private double teleportAt;
         private PixelRect callArea;
 
         internal bool Conversing => conversing;
-        internal bool InHoloCall => holoCall != null || teleporting || hiddenForCall;
+        internal bool InHoloCall => liveCall != null || teleporting || hiddenForCall;
 
         private void StartConversation(double listenIn = -1)
         {
@@ -34,7 +34,7 @@ namespace CapriDesktop
 
         internal void EndConversation()
         {
-            if (!conversing && holoCall == null) return;
+            if (!conversing && liveCall == null) return;
             conversing = followingUp = false;
             replyFinishedAt = quietSince = listenAt = -1;
             if (StopListening()) Talk.Dismiss();
@@ -70,7 +70,7 @@ namespace CapriDesktop
         {
             bool wanted = (conversing || Listening) && !away && !quitting;
             if (!wanted) { CloseHoloCall(); return; }
-            if (holoCall == null)
+            if (liveCall == null)
             {
                 if (!hiddenForCall)
                 {
@@ -88,17 +88,17 @@ namespace CapriDesktop
                 }
                 if (!conversing) conversationStarted = Now;
                 HoloCallCanvas.Load();
-                holoCall = new HoloCallWindow();
-                holoCall.Canvas.OpenedAt = Now;
-                holoCall.Canvas.LoadIntro();
-                holoCall.Canvas.HangUp += EndConversation;
+                liveCall = new LiveCallWindow();
+                liveCall.Canvas.OpenedAt = Now;
+                liveCall.Canvas.LoadIntro();
+                liveCall.Canvas.HangUp += EndConversation;
                 PixelRect area = callArea.Width > 0 ? callArea : Area;
-                HoloCallWindow opening = holoCall;
+                LiveCallWindow opening = liveCall;
                 opening.Place(area, DesktopScaling);
                 opening.Opened += (_, _) => { opening.Place(area, DesktopScaling); DispatcherTimer.RunOnce(() => opening.Place(area, DesktopScaling), TimeSpan.FromMilliseconds(150)); };
                 opening.Show();
             }
-            HoloCallView view = holoCall.Canvas.View;
+            HoloCallView view = liveCall.Canvas.View;
             view.Listening = Listening;
             view.Level = HearingLive;
             view.Thinking = !Listening && Talk.Thinks;
@@ -106,16 +106,16 @@ namespace CapriDesktop
             view.Caption = null;
             view.Mouth = Talk.MouthCell(Now);
             view.Elapsed = TimeSpan.FromSeconds(Math.Max(0, Now - conversationStarted));
-            holoCall.Canvas.Advance(Now);
+            liveCall.Canvas.Advance(Now);
             if (IsVisible) Hide();
         }
 
         private void CloseHoloCall()
         {
-            if (holoCall != null)
+            if (liveCall != null)
             {
-                HoloCallWindow closing = holoCall;
-                holoCall = null;
+                LiveCallWindow closing = liveCall;
+                liveCall = null;
                 closing.Canvas.HangUp -= EndConversation;
                 closing.Close();
             }

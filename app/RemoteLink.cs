@@ -33,7 +33,7 @@ namespace CapriDesktop
         internal const string PairFeature = "pair";
         private const int PongMs = 10000, ReadyMs = 10000, ConnectMs = 15000, FirstWaitMs = 1000, LastWaitMs = 60000, BusyWaitMs = 10000;
         private const int BatchMs = 100, TypingMs = 10000, AskMs = 180000, SeenMs = 600000, KeepMs = 600000, KeepCount = 64;
-        private const int PartChars = 4000, MaxFrame = 262144;
+        private const int PartChars = 4000, MaxFrame = 65536;
 
         // PROTOCOL.md 4.2: the exact heartbeat every 30 seconds. The tests shorten it to see several.
         internal int BeatMs = 30000;
@@ -689,7 +689,12 @@ namespace CapriDesktop
         // What the next hello-ok will list, for her smoke test.
         internal string[] FeaturesNow { get { lock (gate) return Offered(); } }
 
-        private static bool IsLive(string type) { return type != null && (type.StartsWith("watch.", StringComparison.Ordinal) || type.StartsWith("call.", StringComparison.Ordinal) || type == "job.list" || type == "job.stop" || type == "job.answer"); }
+        private static bool IsLive(string type) { return type != null && (type.StartsWith("watch.", StringComparison.Ordinal) || type.StartsWith("call.", StringComparison.Ordinal) || type == "job.list" || type == "job.stop" || type == "job.answer" || WebsiteCommand(type)); }
+
+        private static bool WebsiteCommand(string type)
+        {
+            return WebsiteRemote.Command(type);
+        }
 
         // Job messages (PROTOCOL.md section 8.4) wait in each phone's own queue instead of going straight out: to one phone,
         // or to every phone that's online, one partway through hello too, so a job that ends then still reaches it.
@@ -1562,50 +1567,57 @@ namespace CapriDesktop
                 uri = new Uri(relay + "/v1/rooms/" + state.Room + "/pc");
                 token = state.Token;
             }
-            bool connected = false;
+            Action privacy = delegate { if (NetGate.Check(uri, "remote") != null) w.Socket.Abort(); };
+            NetGate.Changed += privacy;
             try
             {
-                using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(w.Stop.Token))
+                bool connected = false;
+                try
                 {
-                    limit.CancelAfter(ConnectMs);
-                    await w.Socket.ConnectAsync(uri, limit.Token).ConfigureAwait(false);
-                    connected = true;
+                    using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(w.Stop.Token))
+                    {
+                        limit.CancelAfter(ConnectMs);
+                        NetGate.Demand(uri, "remote");
+                        await w.Socket.ConnectAsync(uri, limit.Token).ConfigureAwait(false);
+                        connected = true;
+                    }
                 }
-            }
-            catch (Exception) { }
-            if (!connected)
-            {
-                w.Stop.Cancel();
-                w.Socket.Dispose();
-                return new Ending(1006, "unreachable", false);
-            }
-            lock (gate)
-            {
-                if (stopped)
+                catch (Exception) { }
+                if (!connected)
                 {
-                    w.Closing = true;
+                    w.Stop.Cancel();
+                    w.Socket.Dispose();
+                    return new Ending(1006, "unreachable", false);
                 }
-                else
+                lock (gate)
                 {
-                    wire = w;
-                    ready = false;
+                    if (stopped)
+                    {
+                        w.Closing = true;
+                    }
+                    else
+                    {
+                        wire = w;
+                        ready = false;
+                    }
                 }
+                Ending end = null;
+                if (!w.Closing)
+                {
+                    w.Push(Outgoing.Control(RemoteMessages.Auth(token)));
+                    Task pump = Pump(w);
+                    Task beat = Beat(w);
+                    Task signIn = AwaitReady(w);
+                    try { end = await Read(w).ConfigureAwait(false); }
+                    catch (Exception) { end = null; }
+                }
+                if (end == null) end = w.Failure ?? new Ending(1006, "lost", false);
+                end.Ready = w.Ready;
+                Ended(w);
+                await Shut(w).ConfigureAwait(false);
+                return end;
             }
-            Ending end = null;
-            if (!w.Closing)
-            {
-                w.Push(Outgoing.Control(RemoteMessages.Auth(token)));
-                Task pump = Pump(w);
-                Task beat = Beat(w);
-                Task signIn = AwaitReady(w);
-                try { end = await Read(w).ConfigureAwait(false); }
-                catch (Exception) { end = null; }
-            }
-            if (end == null) end = w.Failure ?? new Ending(1006, "lost", false);
-            end.Ready = w.Ready;
-            Ended(w);
-            await Shut(w).ConfigureAwait(false);
-            return end;
+            finally { NetGate.Changed -= privacy; }
         }
 
         // Frames from the relay, whole, until it closes, a fatal error arrives, or this side gives up on it.
@@ -1657,7 +1669,10 @@ namespace CapriDesktop
                             return;
                         }
                         foreach (KeyValuePair<byte[], WebSocketMessageType> frame in Frames(item))
+                        {
+                            NetGate.Demand(new Uri(relay), "remote");
                             await w.Socket.SendAsync(new ArraySegment<byte>(frame.Key), frame.Value, true, w.Stop.Token).ConfigureAwait(false);
+                        }
                     }
                     finally
                     {

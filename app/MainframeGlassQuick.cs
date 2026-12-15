@@ -5,7 +5,11 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+#if CROSS
+using Companion = CapriDesktop.Pet;
+#else
 using System.Windows.Forms;
+#endif
 
 namespace CapriDesktop
 {
@@ -147,7 +151,11 @@ namespace CapriDesktop
         internal GlassQuickState State;
         internal int Sel, Used = -1;
         internal bool Sticky, Mock, ExternalClock;
+#if CROSS
+        internal Func<int, bool> Held = delegate { return false; };
+#else
         internal Func<int, bool> Held = delegate(int vk) { return (Native.GetAsyncKeyState(vk) & 0x8000) != 0; };
+#endif
         internal GlassQuickPrefs Prefs = new GlassQuickPrefs();
         internal GlassQuickTool[] Tools;
         internal Action Changed, Dismissed;
@@ -225,6 +233,14 @@ namespace CapriDesktop
                 for (int i = 0; i < Arc.Length; i++)
                     if (new RectangleF(640 + Arc[i] + OffX, Top + i * Step + OffY, RowW + 16, RowH).Contains(point)) return i;
             return -1;
+        }
+
+        internal GlassPath[] MenuShape()
+        {
+            RectangleF tools = new RectangleF(560 + OffX, Top - 24 + OffY, 720, (Arc.Length - 1) * Step + RowH + 52);
+            RectangleF detail = new RectangleF(284 + OffX, Top - 10 + OffY, 318, 554);
+            RectangleF hints = new RectangleF(screenW / 2 - 340, screenH - 54, 680, 40);
+            return new[] { GlassPath.Rect(tools), GlassPath.Rect(detail), GlassPath.Rect(hints) };
         }
 
         internal void Click(int slot, double now)
@@ -555,11 +571,14 @@ namespace CapriDesktop
         private void DrawMenu(GlassCanvas g, double now)
         {
             float away = Gone(now);
-            float tintIn = GlassMoves.FadeIn(Prog("q.open", 0, GlassMoves.QuickTintMs, GlassMoves.ReducedQuickInMs, now));
-            RectangleF all = new RectangleF(0, 0, screenW, screenH);
-            g.PushOpacity(Math.Min(tintIn, away));
-            g.Fill(all, tint, all);
-            g.Pop();
+            if (Mock)
+            {
+                float tintIn = GlassMoves.FadeIn(Prog("q.open", 0, GlassMoves.QuickTintMs, GlassMoves.ReducedQuickInMs, now));
+                RectangleF all = new RectangleF(0, 0, screenW, screenH);
+                g.PushOpacity(Math.Min(tintIn, away));
+                g.Fill(all, tint, all);
+                g.Pop();
+            }
             for (int i = 0; i < slots.Length; i++) DrawRow(g, i, now);
             DrawInfo(g, now, away);
             DrawHint(g, now, away);
@@ -867,7 +886,11 @@ namespace CapriDesktop
                     Id = "song", Name = "SKIP SONG", Icon = "music", Hue = GlassHue.Gold,
                     What = "Skips to the next song.",
                     Done = delegate { return "NEXT SONG"; },
+#if CROSS
+                    Why = delegate { return Capri == null ? "NOT READY" : Capri.MusicPlaying() ? null : "NOTHING PLAYING"; },
+#else
                     Why = delegate { return Capri == null ? "NOT READY" : Companion.MusicPlaying() ? null : "NOTHING PLAYING"; },
+#endif
                     Run = delegate { return Capri.QuickSkip(); }
                 },
                 new GlassQuickTool
@@ -907,6 +930,7 @@ namespace CapriDesktop
         }
     }
 
+#if !CROSS
     internal sealed partial class Companion
     {
         internal string QuickFolder { get { return Path.GetDirectoryName(settingsPath); } }
@@ -1089,6 +1113,12 @@ namespace CapriDesktop
         }
     }
 
+#endif
+
+#if CROSS
+    internal sealed partial class GlassQuick
+    {
+#else
     internal sealed partial class GlassQuick : GlassWindow
     {
         internal const int Styles = 0x08000000 | 0x00000080 | 0x00000008;
@@ -1120,10 +1150,7 @@ namespace CapriDesktop
             TopMost = true;
             view.Dismissed = delegate
             {
-                hooks.Stop();
-                mouseDown = -1;
-                if (Capture) Capture = false;
-                if (Visible) Hide();
+                DismissPresentation();
                 presented = GlassQuickState.Closing;
             };
             inputTimer = new System.Windows.Forms.Timer { Interval = 16 };
@@ -1146,7 +1173,7 @@ namespace CapriDesktop
 
         protected override int HitTest(PointF point)
         {
-            return view != null && view.State == GlassQuickState.Open ? 1 : -1;
+            return view != null && view.HitSlot(point) >= 0 ? 1 : -1;
         }
 
         protected override void WndProc(ref Message message)
@@ -1218,8 +1245,7 @@ namespace CapriDesktop
             GlassQuickState state = view.State;
             if (state == GlassQuickState.Closed || state == GlassQuickState.Closing)
             {
-                hooks.Stop();
-                if (Visible) Hide();
+                DismissPresentation();
                 presented = state;
                 if (state == GlassQuickState.Closed) inputTimer.Stop();
                 return;
@@ -1227,11 +1253,12 @@ namespace CapriDesktop
             if (state != presented)
             {
                 SizeF sz = view.Size;
-                GlassPath region = state == GlassQuickState.Open
-                    ? GlassPath.Rect(new RectangleF(0, 0, sz.Width, sz.Height))
-                    : state == GlassQuickState.Toast
+                GlassPath[] region = state == GlassQuickState.Open ? view.MenuShape() : new[]
+                {
+                    state == GlassQuickState.Toast
                         ? GlassPath.Rect(new RectangleF(Math.Max(0, sz.Width - 450), 0, Math.Min(450, sz.Width), 120))
-                        : GlassPath.Rect(new RectangleF(Math.Max(0, sz.Width - 405), Math.Max(0, sz.Height / 2 - 45), Math.Min(405, sz.Width), 90));
+                        : GlassPath.Rect(new RectangleF(Math.Max(0, sz.Width - 405), Math.Max(0, sz.Height / 2 - 45), Math.Min(405, sz.Width), 90))
+                };
                 if (!TryShape(region)) { Cancel(); return; }
                 presented = state;
             }
@@ -1281,12 +1308,17 @@ namespace CapriDesktop
             Appear(delegate { view.ShowEdge(GlassClock.Now); });
         }
 
-        private void Cancel()
+        private void DismissPresentation()
         {
             hooks.Stop();
-            view.Abort();
             mouseDown = -1;
             if (IsHandleCreated && Capture) Capture = false;
+            if (Visible) Hide();
+        }
+
+        private void Cancel()
+        {
+            view.Abort();
             SyncPresentation();
         }
 
@@ -1395,6 +1427,7 @@ namespace CapriDesktop
             Window().OpenTools();
         }
 
+#endif
         internal static List<GlassRow> Rows(Companion capri)
         {
             if (capri != null && Bound == null) { Bound = capri; Prefs.Load(capri.QuickFolder); }
@@ -1582,6 +1615,12 @@ namespace CapriDesktop
             click.Open(0);
             int hit = click.HitSlot(new PointF(800, 104 + 3 * 66 + 20));
             if (hit != 3 || click.HitSlot(new PointF(20, 20)) != -1) throw new Exception("Quick tool hit testing missed its row.");
+            foreach (GlassPath part in click.MenuShape())
+                if (part.Bounds().Contains(new PointF(20, 20)) || part.Bounds().Size == click.Size)
+                    throw new Exception("The Quick tools region can intercept distant game clicks.");
+            bool reachable = false;
+            foreach (GlassPath part in click.MenuShape()) reachable |= part.Bounds().Contains(new PointF(800, 320));
+            if (!reachable) throw new Exception("The Quick tools region clips its clickable rows.");
             click.Click(hit, 100);
             click.Click(hit, 101);
             if (runs[3] != 1 || Ran(runs) != 1) throw new Exception("Click did not use exactly one tool.");

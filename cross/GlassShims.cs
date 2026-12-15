@@ -171,7 +171,30 @@ namespace CapriDesktop
     }
 
     internal enum GlassCapriCrop { Card, Portrait }
-    internal enum RotateFlipType { RotateNoneFlipX = 4 }
+    internal enum RotateFlipType { RotateNoneFlipNone = 0, Rotate90FlipNone = 1, Rotate180FlipNone = 2, Rotate270FlipNone = 3, RotateNoneFlipX = 4 }
+
+    internal sealed class HoloCallView
+    {
+        internal bool Listening, Thinking, Speaking;
+        internal double Level;
+        internal string Caption;
+        internal int Mouth = -1;
+        internal TimeSpan Elapsed;
+
+        internal static bool Flap(double time)
+        {
+            int beat = (int)Math.Floor(time * 7.5);
+            return beat % 5 != 3 && beat % 2 == 0 || beat % 7 == 1;
+        }
+
+        internal static string StatusOf(HoloCallView view)
+        {
+            if (view.Speaking) return "SPEAKING";
+            if (view.Thinking) return "THINKING";
+            if (view.Listening) return "LISTENING";
+            return "ON CALL";
+        }
+    }
 
     internal interface IGlassPaced
     {

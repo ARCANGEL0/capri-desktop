@@ -12,31 +12,26 @@ namespace CapriDesktop
 {
     internal static class News
     {
+        internal const string Version = "1.0.3";
 #if CROSS
-        internal const string Version = "1.0.2";
         internal static readonly string Facts = "Capri " + Version + (OperatingSystem.IsLinux() ? " on Linux.\n" : " on Mac.\n")
-            + "Points: earn them from daily missions, follows and milestones, opt in to Double or Nothing, and spend them on Max passes, Mainframe titles and a gold frame. Open them from Mainframe > Points.\n"
-            + "Lite mode: she rests her local brain and pauses Watch my screen. The Resources panel has a Why slow? check that explains what she can measure.\n"
-            + "Custom endpoints: connect an OpenAI-compatible server from the brain picker, with a URL, optional key and a model.\n"
-            + "Spend: see tracked token use and estimated API costs by model in Mainframe.\n"
-            + "Chimes: choose a sound set and volume for her alerts.\n"
-            + "Favourites: tell her which music app or browser you prefer.\n"
-            + "Provider help: she gives more specific messages for key, rate limit and connection errors."
-            + (OperatingSystem.IsLinux() ? "\nPlasma: fixed the handoff to computer controls on Wayland when uinput is available." : "");
-        internal static readonly string Line = "I just updated to " + Version + ": I have Lite mode, a Spend panel and support for your own chat server. Ask me what's new.";
+            + "Turn my brain off or back on directly in Mainframe. Your saved provider stays in place.\n"
+            + "Open Lite features in Settings to choose what stays running. PNG only keeps a still character. My setup brings back your choices.\n"
+            + "Privacy has an Offline switch and individual controls for Points, updates, voice and other services.\n"
+            + "Ask me to keep an eye on a topic. Under Website checks, review it and press Save & start for background alerts while I’m running.\n"
+            + "Use your signed-in Claude Code installation as a brain. The Claude plan option needs the local CLI.";
+        internal static readonly string Line = "I'm on " + Version + ". Try Lite features for a still version of me, or set me a website to check.";
 #else
-        internal const string Version = "1.0.2";
         internal static readonly string Facts = "Capri " + Version + " on Windows.\n"
-            + "Neoni Pad: click NEONI PAD right at the top of HOME to watch mini Capri walk around her painted apartment, pet her, adopt an Alley Cat to raise together, let Capri name the cat and her Backyard Coop chickens, and unlock the Mini Fridge, Cozy Lamp, Garden Plot and Backyard Coop.\n"
-            + "Treats: spend Points in the new TREATS tab on snacks (8 to 28 PTS), gifts (25 to 120 PTS, including the Pet Rock) and Pad upgrades, with crunch and chime sounds and new reactions.\n"
-            + "Glass Mainframe: a new translucent Mainframe with HOME, CALLS, MODS and SETTINGS, lower idle CPU use on Windows 10 and multi-GPU setups, and a Ko-fi support banner on HOME.\n"
-            + "Points: earn points from daily and one-time missions (including Follow lachysdev on Ko-fi for +50 PTS), opt in to Double or Nothing on mission payouts, and swap points for Claude Max passes, limited-time Meta Ember 1.1 promo passes (15 or 45 PTS until Dec 15), treats, Pad upgrades and cosmetics.\n"
-            + "Quick tools: hold Alt+Q over games or desktop to pick tools without leaving what you're doing.\n"
-            + "Call sigil: hover over her for the radial TYPE, TALK, CALL and MORE ring, with Peek mode (Hide > PEEK), live call timer and mic bars.\n"
-            + "Mods and Holocall: one-click mod publish from MODS and cleaner Holocall startup transparency.\n"
-            + "Help: Settings > Help shows live status lights, crash report IDs, what to try and a scrubbed Copy for Discord helpers summary.\n"
-            + "Startup: Plug in is my default startup intro, and you can pick another in Settings > MOVES.";
-        internal static readonly string Line = "I just updated to " + Version + ": I have my own Neoni Pad apartment and a Treats Shop where you can feed me snacks and buy me a Pet Rock. Ask me what's new.";
+            + "Turn my brain off or back on with one click on Home. Privacy lets you go Offline or switch off individual services, including Points.\n"
+            + "Open Capri Lite to choose what runs. PNG only keeps a still character. My setup brings back your choices.\n"
+            + "Open Characters to preview, switch or make a companion from a drawing. Share prepares a public pull request for your approval.\n"
+            + "Block Placer turns a picture into a mosaic. Build, rotate and save blueprints, or inspect an image locally for text and possible objects.\n"
+            + "Ask me to keep an eye on a topic. Under Website checks, review it and press Save & start for background alerts while I’m running.\n"
+            + "After chess, review each move and see missed wins and suggested lines.\n"
+            + "Try Nudge in hide-and-seek under Games. I can also climb up to close a window you asked me to close.\n"
+            + "Glass Mainframe respects more theme colours, rests when idle and lets you undo a resize. Quick Tools releases the mouse when dismissed.";
+        internal static readonly string Line = "I'm on " + Version + ". Try Characters, turn a picture into a block mosaic or set me a website to check. Ask me what's new.";
 #endif
         internal static string Prompt { get { return "(You just updated to Capri " + Version + ". Tell the user what is new in one or two short lines, in your own voice and the language they use with you. Use only these facts. Do not invent features or name people. Facts: " + Facts + ")"; } }
 
@@ -373,7 +368,25 @@ namespace CapriDesktop
         internal readonly bool Code;
         private volatile string model;
         internal string Model { get { return Code ? Brain.Fastest : model; } set { model = Code ? Brain.Fastest : value; } }
-        internal volatile string CodeNote = "Capri code: Claude Haiku 5.5.";
+        private volatile string codeNote = "Capri code: Claude Haiku 5.5.";
+        internal PointsShop Pass;
+        internal volatile bool PassRefused;
+        internal string CodeNote { get { return Pass == null ? codeNote : Pass.PassNote; } }
+        internal string CodeModel { get { return Pass == null ? "Claude Haiku 5.5" : Pass.PassModel; } }
+        internal void RefusePass(BrainException problem)
+        {
+            if (Pass != null && problem != null && (PassEnded(problem.Message) || PassEnded(problem.Detail))) PassRefused = true;
+        }
+
+        private static bool PassEnded(string problem)
+        {
+            return problem == "That Capri code isn't right." ||
+                problem == "That Capri code was switched off." ||
+                problem == "That Capri code has expired." ||
+                problem == "That Capri code has used up its budget." ||
+                problem == "That Max pass has reached its request limit." ||
+                problem == "That Ember 1.1 pass has reached its request limit.";
+        }
         internal Cloud(string key, string model) { Code = IsCode(key); Key = Code ? key.Trim().ToUpperInvariant() : key; Kind = KindOf(Key); Model = model; }
         internal Cloud(int port, string model, string address = null) { Host = Brain.LocalAddress(address) ?? Brain.LocalHost(port); Port = new Uri(Host).Port; Kind = "local"; Model = model; }
         internal bool Claude { get { return Kind == "anthropic"; } }
@@ -388,13 +401,13 @@ namespace CapriDesktop
 
         internal void ReadCode(WebHeaderCollection headers)
         {
-            if (!Code) return;
+            if (!Code || Pass != null) return;
             decimal left;
             if (!decimal.TryParse(headers["capri-code-left"], System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out left) || left < 0) return;
             string note = "Capri code: Claude Haiku 5.5, $" + left.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " left";
             DateTime ends;
             if (DateTime.TryParse(headers["capri-code-expires"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out ends)) note += " until " + ends.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture);
-            CodeNote = note + ".";
+            codeNote = note + ".";
         }
 
         internal static string KindOf(string key)
@@ -1268,7 +1281,7 @@ namespace CapriDesktop
             try
             {
                 HttpWebRequest listing = Open("/api/tags", 3000);
-                using (WebResponse response = listing.GetResponse())
+                using (WebResponse response = NetGate.Response(listing, redirects: false))
                 using (StreamReader reader = new StreamReader(response.GetResponseStream()))
                 {
                     string text = reader.ReadToEnd();
@@ -1279,8 +1292,8 @@ namespace CapriDesktop
                 card.Method = "POST";
                 card.ContentType = "application/json";
                 byte[] asked = Encoding.UTF8.GetBytes("{\"model\":" + Voice.Quote(model) + "}");
-                using (Stream sending = card.GetRequestStream()) sending.Write(asked, 0, asked.Length);
-                using (WebResponse response = card.GetResponse())
+                using (Stream sending = NetGate.Stream(card)) sending.Write(asked, 0, asked.Length);
+                using (WebResponse response = NetGate.Response(card, redirects: false))
                 using (StreamReader reader = new StreamReader(response.GetResponseStream()))
                 {
                     Match blocks = Regex.Match(reader.ReadToEnd(), "\"[\\w.]*\\.block_count\"\\s*:\\s*(\\d+)");
@@ -2032,7 +2045,7 @@ namespace CapriDesktop
             if (signed) SignServer(request, key, go ? NewOpenCodeSession() : null);
             try
             {
-                using (WebResponse response = request.GetResponse())
+                using (WebResponse response = NetGate.Response(request, redirects: false))
                 using (Stream body = response.GetResponseStream())
                 {
                     if (signed) CheckRedirect(response);
@@ -2070,7 +2083,7 @@ namespace CapriDesktop
         internal static string[] InstalledModels()
         {
             HttpWebRequest request = Open("/api/tags", 3000);
-            using (WebResponse response = request.GetResponse())
+            using (WebResponse response = NetGate.Response(request, redirects: false))
             using (Stream body = response.GetResponseStream())
             {
                 ModelList list = (ModelList)new DataContractJsonSerializer(typeof(ModelList)).ReadObject(body);
@@ -2186,7 +2199,7 @@ namespace CapriDesktop
             {
                 try
                 {
-                    using (WebResponse response = request.GetResponse())
+                    using (WebResponse response = NetGate.Response(request, redirects: false))
                     using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8)) return ReadLocalModels(port, reader.ReadToEnd(), address);
                 }
                 catch (WebException error) { if (error.Response != null) error.Response.Close(); }
@@ -2245,7 +2258,7 @@ namespace CapriDesktop
             if (claude) MaxPass.Prove(request, new byte[0]);
             try
             {
-                using (WebResponse response = request.GetResponse())
+                using (WebResponse response = NetGate.Response(request, redirects: false))
                 {
                     CheckRedirect(response);
                     using (StreamReader body = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
@@ -2503,7 +2516,6 @@ namespace CapriDesktop
             if (session != null) request.Headers["x-opencode-session"] = session;
         }
 
-#if !CROSS
         internal void CallTools(string text, List<KeyValuePair<string, ToolArguments>> calls)
         {
             Hands.Kit kit = Hands.CallKit(Kit(Blind));
@@ -2590,7 +2602,6 @@ namespace CapriDesktop
             }
             return "";
         }
-#endif
 
         internal string Ask(string text, string typed = null) { string after; return Ask(text, false, out after, typed: typed); }
 
@@ -2604,9 +2615,7 @@ namespace CapriDesktop
 #endif
 
         internal string Ask(string text, bool followUps, out string followLine, string callContext = null
-#if !CROSS
             , Func<string> callReply = null, string callLines = null
-#endif
             , string typed = null, RemotePicture photo = null, HolocallTurn pose = null)
         {
             System.Threading.Interlocked.Increment(ref chats);
@@ -2619,9 +2628,7 @@ namespace CapriDesktop
 #endif
                     ) folder.Cancel();
                 return Answer(text, followUps, out followLine, callContext
-#if !CROSS
                     , callReply, callLines
-#endif
                     , typed, photo, pose);
             }
             finally
@@ -2632,9 +2639,7 @@ namespace CapriDesktop
         }
 
         private string Answer(string text, bool followUps, out string followLine, string callContext
-#if !CROSS
             , Func<string> callReply, string callLines
-#endif
             , string typed, RemotePicture photo, HolocallTurn pose)
         {
             followLine = "";
@@ -2663,11 +2668,10 @@ namespace CapriDesktop
             List<ChatMessage> messages = new List<ChatMessage>();
             string secondThought = followUps ? Replies.Instruction : "";
             string steady = Character + (Cues ? Cueing : "") + secondThought + WrittenDown();
-#if !CROSS
             callContext = CallSession.Tools + callContext;
-#else
-            string callLines = null;
-#endif
+            // What changes every turn, the time, what she saw lately and the call's newest lines, goes in a note at the start of their
+            // message. Her system prompt then stays the same from one message to the next, so a brain on their PC reuses it instead of
+            // reading it all again (Mirit0, #226).
             string heard = string.IsNullOrEmpty(callLines) ? "" : "\n" + callLines;
             string turn = ForYou(Now() + Seen() + Gap() + heard + NightCity.Turn() + CapriCare.BrainTurn());
             string heartNote = act != null && !fileChat && OnThisPc ? Hands.LocalHeart : "";
@@ -2735,7 +2739,7 @@ namespace CapriDesktop
             bool reached = false;
             string playing = act != null && !picture ? Hands.GameOpen() : null;
             bool planning = act != null && !fileChat && WorksOut(), planned = false;
-            bool exactClose = false;
+            bool directResult = false;
             bool chatFirst = planning && OnThisPc;
             string planText = null;
             List<string> results = new List<string>();
@@ -2769,13 +2773,18 @@ namespace CapriDesktop
                 calls.Add(new KeyValuePair<string, ToolArguments>("remember", new ToolArguments { Text = input }));
             else if (act != null && Hands.Heard(request, out direct, out directArgs, true) && !(picture && direct == "look_at_screen") && (!planning || Hands.Instant(direct, directArgs, request)) && (rest == null || kit.Unable(direct, directArgs) == null))
             {
-                exactClose = planning && direct == "app_window" && directArgs.Action == "close";
+                // Keep the same action and SECURITY path. These unambiguous commands can use
+                // the actual result, including a refusal or approval request, without a model rewrite.
+                directResult = planning && (direct == "app_window" && directArgs.Action == "close"
+                    || direct == "power" || direct == "remind" || direct == "open_app");
+                if (directResult) unable = kit.Unable(direct, directArgs);
+                // "Remember that" saves what they said just before, unless that was a question or one of her own glances.
                 if (direct == "remember" && directArgs.Action != "forget" && Hands.Back(request))
                 {
                     if (previousPicture && before.Length == 0) directArgs.Text = "";
                     else if (string.IsNullOrEmpty(directArgs.Text) && before.Length > 0 && !before.StartsWith("(", StringComparison.Ordinal) && !Regex.IsMatch(before, @"\?\s*$")) directArgs.Text = before;
                 }
-                calls.Add(new KeyValuePair<string, ToolArguments>(direct, directArgs));
+                if (unable == null) calls.Add(new KeyValuePair<string, ToolArguments>(direct, directArgs));
             }
             else if (pictureMessages != null && (asksAboutPicture || !Hands.Requested(request) && !Hands.Wants(request))) act = null;
             else if (planning && (!chatFirst || agreed || follows || playing != null || picture || Hands.Wants(request))) workOut();
@@ -2927,15 +2936,15 @@ namespace CapriDesktop
                 done = held ?? Hands.Shown(string.Join(" ", deeds.ToArray()));
                 namedWebsite = calls.Count == 1 && calls[0].Key == "open_website" && calls[0].Value != null && string.IsNullOrWhiteSpace(calls[0].Value.Search) && Hands.Websites != null && Hands.Websites.Nickname(calls[0].Value.Site) != null;
                 Cloud remote = Remote;
-                string pulled = held ?? (namedWebsite || exactClose ? done : results.Count == 1 ? Hands.Pulled(results[0]) : null);
+                string pulled = held ?? (namedWebsite || directResult ? done : results.Count == 1 ? Hands.Pulled(results[0]) : null);
                 bool teaching = results.Exists(Hands.Diagrammed);
                 bool stopped = false;
 #if !CROSS
                 stopped = results.Exists(Computer.Stopped);
+#endif
                 if (callReply != null) spoken = callReply();
                 if (spoken != null) raw = spoken;
                 else
-#endif
                 if (calls.Exists(fileCall => fileCall.Key == "read_file"))
                 {
                     List<ChatMessage> fileMessages = new List<ChatMessage>();
@@ -3373,6 +3382,31 @@ namespace CapriDesktop
         }
 #endif
 
+        // A scheduled check gets only its task and bounded public evidence. Never share a
+        // chat, tools, alternate brain, streamed reply or cancellation ticket with it.
+        internal string AssessAlert(string system, string user, System.Threading.CancellationToken stop)
+        {
+            string model = Model;
+            if (Off || string.IsNullOrWhiteSpace(model)) throw new BrainException(Offline);
+            Brain judge = new Brain { Model = model, Remote = Remote, Local = Local, LocalPick = LocalPick };
+#if CROSS
+            judge.Provider = Provider;
+#endif
+            string address, key;
+            GetServer(out address, out key);
+            judge.SetServer(address, key);
+            using (stop.Register(delegate { judge.CancelRequests(); }))
+            {
+                stop.ThrowIfCancellationRequested();
+                string result = judge.Think(model, new List<ChatMessage> { new ChatMessage("system", system), new ChatMessage("user", user) },
+                    false, new List<KeyValuePair<string, ToolArguments>>(), limit: 120, ticket: 0, job: true, plain: true);
+                stop.ThrowIfCancellationRequested();
+                if (Off || model != Model) throw new BrainException(Offline);
+                return Visible(result);
+            }
+        }
+
+        // One small call on a brain of its own, so talking to her doesn't cancel it.
         internal string Aside(string system, string user, int limit, bool job = false)
         {
             string model = Model;
@@ -3432,8 +3466,8 @@ namespace CapriDesktop
                 request.Method = "POST";
                 request.ContentType = "application/json";
                 byte[] asked = Encoding.UTF8.GetBytes("{\"model\":" + Voice.Quote(model) + "}");
-                using (Stream sending = request.GetRequestStream()) sending.Write(asked, 0, asked.Length);
-                using (WebResponse response = request.GetResponse())
+                using (Stream sending = NetGate.Stream(request)) sending.Write(asked, 0, asked.Length);
+                using (WebResponse response = NetGate.Response(request, redirects: false))
                 using (StreamReader reader = new StreamReader(response.GetResponseStream()))
                 {
                     Match listed = Regex.Match(reader.ReadToEnd(), "\"capabilities\"\\s*:\\s*\\[([^\\]]*)\\]");
@@ -3779,7 +3813,7 @@ namespace CapriDesktop
         internal string ThinkingExtra { get { ThinkingPick pick = CurrentPick; return pick == null ? null : pick.Extra; } }
         internal bool ThinkingOpen { get { return ThinkingLevels.Closed(CurrentKind, CurrentCode) == null && !string.IsNullOrEmpty(CurrentModel); } }
         internal int ThinkingLevel { get { return Usable(CurrentPick, CurrentKind, CurrentModel); } }
-        internal string ThinkingWhy(int level) { return LevelWhy(CurrentKind, CurrentModel, level, CurrentCode); }
+        internal string ThinkingWhy(int level) { return Remote != null && Remote.Pass != null ? "set by the " + Remote.Pass.PassName + " pass" : LevelWhy(CurrentKind, CurrentModel, level, CurrentCode); }
 
         internal Action ThinkingChanged;
 
@@ -4550,14 +4584,15 @@ namespace CapriDesktop
 
         internal static void Pull(string tag, Action<string, long, long> progress, Func<bool> cancelled)
         {
+            NetGate.DemandGroup("packs");
             HttpWebRequest request = Open("/api/pull", 30000);
             request.ReadWriteTimeout = 600000;
             request.Method = "POST";
             request.ContentType = "application/json";
             byte[] payload = Json(new PullRequest { Model = tag });
             request.ContentLength = payload.Length;
-            using (Stream outgoing = request.GetRequestStream()) outgoing.Write(payload, 0, payload.Length);
-            using (WebResponse response = request.GetResponse())
+            using (Stream outgoing = NetGate.Stream(request)) outgoing.Write(payload, 0, payload.Length);
+            using (WebResponse response = NetGate.Response(request, redirects: false))
             using (StreamReader lines = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
             {
                 DataContractJsonSerializer reader = new DataContractJsonSerializer(typeof(PullLine));
@@ -4575,11 +4610,16 @@ namespace CapriDesktop
             }
         }
 
-        internal void Cancel()
+        private void CancelRequests()
         {
             HttpWebRequest[] open;
             lock (gate) { cancelled++; open = active.ToArray(); }
             foreach (HttpWebRequest request in open) request.Abort();
+        }
+
+        internal void Cancel()
+        {
+            CancelRequests();
 #if CROSS
             if (Provider != null) Provider.Cancel();
 #endif
@@ -4716,6 +4756,8 @@ namespace CapriDesktop
 
         internal static string Explain(Exception error, Cloud remote = null)
         {
+            string blocked = NetGate.Problem(error);
+            if (blocked != null) return blocked;
             WebException web = error as WebException;
             if (web != null && web.Status == WebExceptionStatus.RequestCanceled) return null;
             if (web != null && remote != null && remote.Kind == "local") return "Can't reach " + remote.Name + ". Check that your local server is running at " + remote.Host + ", then try me again.";
@@ -4985,6 +5027,7 @@ namespace CapriDesktop
         private T Send<T>(string url, object body, int timeout, string tools = null, Action<HttpWebRequest> sign = null, string parts = null, int ticket = -1, string secret = null) where T : class
         {
             Cloud sending = Remote;
+            if (sending != null && sending.Pass != null && (!sending.Pass.MaxActive || sending.PassRefused)) throw new BrainException("That Capri code has expired.", true);
             lock (gate)
             {
                 Check(ticket);
@@ -5012,8 +5055,8 @@ namespace CapriDesktop
                 try
                 {
                     request.ContentLength = payload.Length;
-                    using (Stream outgoing = request.GetRequestStream()) outgoing.Write(payload, 0, payload.Length);
-                    using (WebResponse response = request.GetResponse())
+                    using (Stream outgoing = NetGate.Stream(request)) outgoing.Write(payload, 0, payload.Length);
+                    using (WebResponse response = NetGate.Response(request, redirects: false))
                     using (Stream incoming = response.GetResponseStream())
                     {
                         if (sign != null) CheckRedirect(response);
@@ -5047,6 +5090,7 @@ namespace CapriDesktop
                     }
                     string kind = request.Headers["x-opencode-session"] != null ? "opencode" : sending == null ? null : sending.Kind;
                     BrainException problem = Problem(error, sign != null, kind, secret, imageParts);
+                    if (sending != null && request.Headers["x-api-key"] == sending.Key) sending.RefusePass(problem);
                     if (sending != null && problem.RetryAt != default(DateTime))
                         lock (gate) { waitingRemote = sending; waitingSource = sending.Source; waiting = problem; }
                     throw problem;
@@ -5537,6 +5581,7 @@ namespace CapriDesktop
             string host;
             try { host = new Uri(sending.Claude ? ClaudeAddress(sending.Key, "/models") : Address(sending.Kind, "/models")).GetLeftPart(UriPartial.Authority); }
             catch (BrainException) { return; }
+            if (sending.Code) host = Codes;
             int now = Environment.TickCount;
             lock (gate)
             {
@@ -5554,7 +5599,7 @@ namespace CapriDesktop
             {
                 HttpWebRequest request = Create(host + "/", 10000);
                 request.Method = "HEAD";
-                using (WebResponse response = request.GetResponse()) { }
+                using (WebResponse response = NetGate.Response(request, redirects: false)) { }
             }
             catch (WebException error) { if (error.Response != null) error.Response.Close(); }
             catch (Exception) { }
@@ -5563,7 +5608,8 @@ namespace CapriDesktop
         private static HttpWebRequest Create(string url, int timeout)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(url, url == Codes || url.StartsWith(Codes + "/", StringComparison.OrdinalIgnoreCase) ? "codes" : "brain");
+            // Cancelled before it's sent: nothing goes out, and its caller gets the usual cancelled request it already handles.
 #if CROSS
             if (Off && !Probing) { TurnAway(url); request.Abort(); }
 #else

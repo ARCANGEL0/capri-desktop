@@ -31,15 +31,11 @@ namespace CapriDesktop
         [DllImport(Graphics)]
         [return: MarshalAs(UnmanagedType.I1)] private static extern bool CGEventSourceKeyState(int state, ushort key);
 
-        internal static bool Esc() { return CGEventSourceKeyState(0, 53); }
+        internal static bool Esc() { return OperatingSystem.IsLinux() ? X11Through.Esc() : CGEventSourceKeyState(0, 53); }
 
         internal static void Through(Window window, bool on)
         {
-            if (OperatingSystem.IsLinux())
-            {
-                if (!HerCursor.ClicksThrough(window, on)) throw new InvalidOperationException("Couldn't set clicks through my window.");
-                return;
-            }
+            if (OperatingSystem.IsLinux()) { X11Through.Through(window, on); return; }
             IPlatformHandle handle = window.TryGetPlatformHandle();
             IntPtr native = handle is IMacOSTopLevelPlatformHandle mac ? mac.NSWindow : handle != null && handle.HandleDescriptor == "NSWindow" ? handle.Handle : IntPtr.Zero;
             if (native == IntPtr.Zero)
@@ -326,7 +322,7 @@ namespace CapriDesktop
 
         private void StartClones()
         {
-            if (!OperatingSystem.IsMacOS()) return;
+            if (!OperatingSystem.IsMacOS() && !X11Through.Ready) return;
             Hands.Clone = (action, count) => Dispatcher.UIThread.CheckAccess() ? Clone(action, count) : Dispatcher.UIThread.Invoke(() => Clone(action, count));
             Hands.Cloning = () => clones != null;
             Hands.Hologram = action => Dispatcher.UIThread.CheckAccess() ? Hologram(action) : Dispatcher.UIThread.Invoke(() => Hologram(action));
@@ -364,14 +360,14 @@ namespace CapriDesktop
                 return gone == 0 ? "I don't have any clones out." : gone == 1 ? "Got rid of my clone." : "Got rid of all " + gone + " of my clones.";
             }
             if (action != "spawn") return "Should I make clones or clear them?";
-            if (count <= 0) return Hands.NoCloneChaos;
+            if (count <= 0) return OperatingSystem.IsLinux() && !chaos ? StartChaos() : Hands.NoCloneChaos;
             if (quitting) return "I'm quitting.";
             Screen screen = ScreenHere();
             if (screen == null) return "Couldn't find my screen.";
             if (clones == null)
             {
                 clones = new CloneStage(() => Now, (area, size) => new CloneWindow(idle, walk, glitch, area, Screens.All.First(item => item.WorkingArea == area).Scaling), random.Next());
-                cloneEsc = CloneNative.CGPreflightListenEventAccess();
+                cloneEsc = OperatingSystem.IsMacOS() ? CloneNative.CGPreflightListenEventAccess() : X11Through.Ready;
                 cloneTook = 0;
             }
             clones.Spawn(screen.WorkingArea, (int)Math.Ceiling(body.Size * 1.8 * screen.Scaling), count, new PixelPoint(anchor.X + Px(Width / 2), anchor.Y + Px(Height / 2)));
@@ -386,7 +382,7 @@ namespace CapriDesktop
 
         private void TickClones()
         {
-            if (!OperatingSystem.IsMacOS() || clones == null) return;
+            if (!OperatingSystem.IsMacOS() && !X11Through.Ready || clones == null) return;
             try
             {
                 if (away || Asleep || napAsked || quitting) { ClonesOff(); return; }
@@ -410,6 +406,7 @@ namespace CapriDesktop
 
         private void ClonesOff()
         {
+            ChaosOff();
             CloneStage closing = clones;
             clones = null;
             if (closing != null) closing.Clear();
@@ -418,6 +415,7 @@ namespace CapriDesktop
         private string Hologram(string action)
         {
             if (action != "on" && action != "off") return "Should hologram mode be on or off, choom?";
+            if (action == "on" && Saved.PngOnly) return "Turn Animation on in Lite features to use hologram mode.";
             try { SetHologram(action == "on"); }
             catch (Exception error) { Brain.Log("hologram", -1, error.Message); return "Couldn't change hologram mode just now."; }
             return Saved.Hologram ? "Hologram mode on. Clicks go through me; turn it off from my tray icon or say hologram off." : "Hologram mode off. You can click me again.";
@@ -425,6 +423,7 @@ namespace CapriDesktop
 
         private void SetHologram(bool on)
         {
+            if (on && Saved.PngOnly) return;
             bool was = Saved.Hologram;
             try
             {
@@ -518,19 +517,20 @@ namespace CapriDesktop
                 {
                     Hands.OnMac = onMac;
                     Hands.Kit kit = Hands.KitFor();
-                    if (kit.Has("clone") != onMac || kit.Has("hologram") != onMac || Hands.CrossSetting("hologram") != onMac) throw new Exception("Clone or hologram platform gaps changed.");
+                    bool here = onMac || Hands.LinuxClones();
+                    if (kit.Has("clone") != here || kit.Has("hologram") != here || Hands.CrossSetting("hologram") != here) throw new Exception("Clone or hologram platform gaps changed.");
                     if (onMac && (kit.Has("clone:chaos") || kit.Has("capri_settings:chaos_when_upset"))) throw new Exception("Mac offered chaos mode.");
                     string tool;
                     ToolArguments args;
                     if (!Hands.Heard("make 3 clones of yourself", out tool, out args) || tool != "clone" || args.Count != 3 || args.Action != "spawn") throw new Exception("A clone count did not reach the tool.");
                     string result = Hands.Do(tool, args);
-                    if (result != (onMac ? "spawn:3" : Hands.NoClones)) throw new Exception("The clone seam or Linux gap was bypassed.");
+                    if (result != (here ? "spawn:3" : Hands.NoClones)) throw new Exception("The clone seam or Linux gap was bypassed.");
                     if (!Hands.Heard("get rid of the clones", out tool, out args) || args.Action != "stop") throw new Exception("Clone clear words were lost.");
-                    if (onMac && Hands.Do(tool, args) != "stop:1") throw new Exception("Clone clear did not reach the seam.");
+                    if (here && Hands.Do(tool, args) != "stop:1") throw new Exception("Clone clear did not reach the seam.");
                     if (!Hands.Heard("chaos mode", out tool, out args) || onMac && Hands.Do(tool, args) != Hands.NoCloneChaos) throw new Exception("Mac accepted chaos mode.");
-                    if (!Hands.Heard("clone yourself", out tool, out args) || onMac && Hands.Do(tool, args) != "spawn:1") throw new Exception("A plain clone request did not make one copy.");
+                    if (!Hands.Heard("clone yourself", out tool, out args) || here && Hands.Do(tool, args) != "spawn:1") throw new Exception("A plain clone request did not make one copy.");
                     foreach (string action in new[] { "on", "off" })
-                        if (Hands.Do("hologram", new ToolArguments { Action = action }) != (onMac ? "hologram:" + action : Hands.NoHologram)) throw new Exception("The hologram seam or Linux gap was bypassed.");
+                        if (Hands.Do("hologram", new ToolArguments { Action = action }) != (here ? "hologram:" + action : Hands.NoHologram)) throw new Exception("The hologram seam or Linux gap was bypassed.");
                 }
                 if (Hands.Valid("clone", null) || Hands.Valid("clone", new ToolArguments { Action = "clear" }) || Hands.Valid("hologram", new ToolArguments { Action = "toggle" })) throw new Exception("Clone or hologram accepted an invalid action.");
                 Hands.OnMac = true;
@@ -595,6 +595,7 @@ namespace CapriDesktop
                 pet.body.Talking = -1;
                 pet.body.Breathe = pet.body.Tilt = 0;
                 pet.body.Dozing = -1;
+                pet.body.UnderLevel = 0;
                 pet.body.FacingLeft = false;
                 PixelSize size = new PixelSize((int)Math.Ceiling(pet.body.Bounds.Width), (int)Math.Ceiling(pet.body.Bounds.Height));
                 Func<int[]> pixels = () =>

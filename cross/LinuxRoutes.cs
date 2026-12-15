@@ -44,10 +44,12 @@ namespace CapriDesktop
 
         private static bool Selector(string name) { return Regex.IsMatch(name ?? "", @"^(?:the |my )?(?:current|active|this|last|previous)(?: app| application| window)?$", RegexOptions.IgnoreCase); }
 
+        internal static Action<OpenWindow, ToolArguments> BeforeClose;
+
         internal static string Window(ToolArguments args)
         {
             if (HyprlandDesktop.Current == null || !Selector(args.Name) && args.Action != "force_close") return null;
-            if (args.Action != "close" && args.Action != "force_close" && args.Action != "switch_to" && args.Action != "minimize") return "That action is not available for a relative native window selector.";
+            if (args.Action != "close" && args.Action != "force_close" && args.Action != "switch_to" && args.Action != "minimize" && !HyprlandDesktop.Arranges(args.Action)) return "That action is not available for a relative native window selector.";
             if (args.Action == "force_close" && !Regex.IsMatch(args.Asked ?? "", @"(?i)\b(force (?:close|quit)|kill|end (?:the )?task)\b")) return "Force close needs an explicit request; graceful close was not escalated.";
             HyprlandDesktop desktop = HyprlandDesktop.Current;
             List<OpenWindow> windows = desktop.ListWindows();
@@ -69,8 +71,16 @@ namespace CapriDesktop
             if (matches.Count != 1) return matches.Count == 0 ? "There is no qualified matching window." : "Several windows match. Name one exact window title before force closing it.";
             OpenWindow target = matches[0];
             if (args.Current != null && !args.Current()) return "The request was cancelled before dispatch.";
+            if (HyprlandDesktop.Arranges(args.Action)) return desktop.Arrange(target, string.IsNullOrEmpty(target.Program) ? "that window" : target.Program, args);
+            if (args.Action == "close" && BeforeClose != null) BeforeClose(target, args);
             bool changed = desktop.Steer(target, args.Action == "switch_to" ? "focus" : args.Action);
             return changed ? (args.Action == "force_close" ? "Force closed the exact selected process; unsaved work in that process may be lost." : args.Action == "close" ? "The selected window closed." : args.Action == "minimize" ? "The selected window was minimized." : "The selected window is focused.") : desktop.LastError ?? "The window action was not verified; no retry was made.";
+        }
+
+        internal static string Arrange(OpenWindow window, string label, ToolArguments args)
+        {
+            HyprlandDesktop desktop = HyprlandDesktop.Current;
+            return desktop == null ? DeskHands.Arrange(window, label, args) : desktop.Arrange(window, label, args);
         }
 
         internal static string Website(ToolArguments args)

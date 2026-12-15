@@ -15,15 +15,6 @@ namespace CapriDesktop
 {
     internal enum HoloCallPose { Idle, Speaking, Thinking }
 
-    internal sealed class HoloCallView
-    {
-        internal bool Listening, Thinking, Speaking;
-        internal double Level;
-        internal string Caption;
-        internal int Mouth = -1;
-        internal TimeSpan Elapsed;
-    }
-
     internal sealed partial class HoloCallCanvas : Control
     {
         internal const double Wide = 376, Tall = 446;
@@ -119,7 +110,7 @@ namespace CapriDesktop
             Bitmap[] frames = intro;
             Task.Run(() =>
             {
-                using Stream stream = typeof(HoloCallCanvas).Assembly.GetManifestResourceStream("Capri.Holocall.intro.zip");
+                using Stream stream = typeof(HoloCallCanvas).Assembly.GetManifestResourceStream("Capri.Holo.intro-30.zip");
                 if (stream == null) return;
                 using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
                 for (int i = IntroFirst; i <= IntroLast && !introDone; i++)
@@ -495,11 +486,11 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed class HoloCallWindow : PassiveWindow
+    internal sealed class LiveCallWindow : PassiveWindow
     {
         internal readonly HoloCallCanvas Canvas = new HoloCallCanvas();
 
-        internal HoloCallWindow()
+        internal LiveCallWindow()
         {
             Look.Overlay(this, "Capri Holocall");
             Width = HoloCallCanvas.Wide;

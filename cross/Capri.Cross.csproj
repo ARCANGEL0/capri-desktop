@@ -8,7 +8,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <DefineConstants>$(DefineConstants);CROSS</DefineConstants>
     <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CA1416;SYSLIB0014</NoWarn>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Product>Capri</Product>
     <ApplicationIcon>../assets/chip.ico</ApplicationIcon>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
@@ -27,15 +27,21 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.3.22" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../app/Brain.cs" Link="Shared/Brain.cs" />
+    <Compile Include="../app/LiteChoices.cs" Link="Shared/LiteChoices.cs" />
     <Compile Include="../app/LanguagePair.cs" Link="Shared/LanguagePair.cs" />
     <Compile Include="../app/Spend.cs" Link="Shared/Spend.cs" />
     <Compile Include="../app/BetterModels.cs" Link="Shared/BetterModels.cs" />
     <Compile Include="../app/PersonalSettings.cs" Link="Shared/PersonalSettings.cs" />
     <Compile Include="../app/Doomscroll.cs" Link="Shared/Doomscroll.cs" />
+    <Compile Include="../app/Playlist.cs" Link="Shared/Playlist.cs" />
+    <Compile Include="../app/Commands.cs" Link="Shared/Commands.cs" />
+    <Compile Include="../app/ClipSettings.cs" Link="Shared/ClipSettings.cs" />
+    <Compile Include="../app/Gifs.cs" Link="Shared/Gifs.cs" />
     <Compile Include="../app/Probes.cs" Link="Shared/Probes.cs" />
     <Compile Include="../app/Leaks.cs" Link="Shared/Leaks.cs" />
     <Compile Include="../app/Care.cs" Link="Shared/Care.cs" />
@@ -49,8 +55,18 @@
     <Compile Include="../app/SelfKnow.cs" Link="Shared/SelfKnow.cs" />
     <Compile Include="../app/Network.cs" Link="Shared/Network.cs" />
     <Compile Include="../app/Websites.cs" Link="Shared/Websites.cs" />
+    <Compile Include="../app/WebsiteChecks.cs" Link="Shared/WebsiteChecks.cs" />
+    <Compile Include="../app/WebsiteAlerts.cs" Link="Shared/WebsiteAlerts.cs" />
+    <Compile Include="../app/WebsiteAlertsChecks.cs" Link="Shared/WebsiteAlertsChecks.cs" />
+    <Compile Include="../app/WebsiteStocks.cs" Link="Shared/WebsiteStocks.cs" />
+    <Compile Include="../app/WebsiteTopics.cs" Link="Shared/WebsiteTopics.cs" />
+    <Compile Include="../app/WebsiteFetch.cs" Link="Shared/WebsiteFetch.cs" />
+    <Compile Include="../app/WebsiteRemote.cs" Link="Shared/WebsiteRemote.cs" />
     <Compile Include="../app/GameNotes.cs" Link="Shared/GameNotes.cs" />
     <Compile Include="../app/NightCity.cs" Link="Shared/NightCity.cs" />
+    <Compile Include="../app/GameSense.cs" Link="Shared/GameSense.cs" />
+    <Compile Include="../app/Commentary.cs" Link="Shared/Commentary.cs" />
+    <Compile Include="../app/Reactions.cs" Link="Shared/Reactions.cs" />
     <Compile Include="../app/Reminders.cs" Link="Shared/Reminders.cs" />
     <Compile Include="../app/Weather.cs" Link="Shared/Weather.cs" />
     <Compile Include="../app/Hands.cs" Link="Shared/Hands.cs" />
@@ -68,6 +84,18 @@
     <Compile Include="../app/SkinMods.cs" Link="Shared/SkinMods.cs" />
     <Compile Include="../app/SkillMods.cs" Link="Shared/SkillMods.cs" />
     <Compile Include="../app/CompanionPacks.cs" Link="Shared/CompanionPacks.cs" />
+    <Compile Include="../app/CompanionBody.cs" Link="Shared/CompanionBody.cs" />
+    <Compile Include="../app/CompanionMaker.cs" Link="Shared/CompanionMaker.cs" />
+    <Compile Include="../app/CompanionSamples.cs" Link="Shared/CompanionSamples.cs" />
+    <Compile Include="../app/BlockBlueprint.cs" Link="Shared/BlockBlueprint.cs" />
+    <Compile Include="../app/BlockPlacerDrawing.cs" Link="Shared/BlockPlacerDrawing.cs" />
+    <Compile Include="../app/BlockStudio.cs" Link="Shared/BlockStudio.cs" />
+    <Compile Include="../app/BlockVision.cs" Link="Shared/BlockVision.cs" />
+    <Compile Include="../app/LocalVision.cs" Link="Shared/LocalVision.cs" />
+    <Compile Include="../app/CallMode.cs" Link="Shared/CallMode.cs" />
+    <Compile Include="../app/CallEars.cs" Link="Shared/CallEars.cs" />
+    <Compile Include="../app/DiscordCompanion.cs" Link="Shared/DiscordCompanion.cs" />
+    <Compile Include="../app/DiscordBotProcess.cs" Link="Shared/DiscordBotProcess.cs" />
     <Compile Include="../app/CompanionChecks.cs" Link="Shared/CompanionChecks.cs" />
     <Compile Include="../app/RudeWords.cs" Link="Shared/RudeWords.cs" />
     <Compile Include="../app/PluginMods.cs" Link="Shared/PluginMods.cs" />
@@ -89,6 +117,16 @@
     <Compile Include="../app/StarterPlugins.cs" Link="Shared/StarterPlugins.cs" />
     <Compile Include="../app/ServiceLogos.cs" Link="Shared/ServiceLogos.cs" />
     <Compile Include="../app/CapriCare.cs" Link="Shared/CapriCare.cs" />
+    <Compile Include="../app/Minis.cs" Link="Shared/Minis.cs" />
+    <Compile Include="../app/ChessBoard.cs" Link="Shared/ChessBoard.cs" />
+    <Compile Include="../app/Chess.cs" Link="Shared/Chess.cs" />
+    <Compile Include="../app/ChessReview.cs" Link="Shared/ChessReview.cs" />
+    <Compile Include="../app/HerComputer.cs" Link="Shared/HerComputer.cs" />
+    <Compile Include="../app/HerErrand.cs" Link="Shared/HerErrand.cs" />
+    <Compile Include="../app/HerJobs.cs" Link="Shared/HerJobs.cs" />
+    <Compile Include="../app/HerSchedule.cs" Link="Shared/HerSchedule.cs" />
+    <Compile Include="../app/HerVault.cs" Link="Shared/HerVault.cs" />
+    <Compile Include="../app/HerBrowser.cs" Link="Shared/HerBrowser.cs" />
     <Compile Include="../app/PointsShop.cs" Link="Shared/PointsShop.cs" />
     <Compile Include="../app/GlassCanvas.cs" Link="Shared/GlassCanvas.cs" />
     <Compile Include="../app/GlassMotion.cs" Link="Shared/GlassMotion.cs" />
@@ -113,23 +151,42 @@
     <Compile Include="../app/RemotePush.cs" Link="Shared/RemotePush.cs" />
     <Compile Include="../app/MainframeRemote.cs" Link="Shared/MainframeRemote.cs" />
     <Compile Include="../app/Reader.cs" Link="Shared/Reader.cs" />
+    <Compile Include="../app/Scanner.cs" Link="Shared/Scanner.cs" />
+    <Compile Include="../app/MainframeGlassQuick.cs" Link="Shared/MainframeGlassQuick.cs" />
+    <Compile Include="../app/Ribbons.cs" Link="Shared/Ribbons.cs" />
+    <Compile Include="../app/Crisis.cs" Link="Shared/Crisis.cs" />
+    <Compile Include="../app/Emotes.cs" Link="Shared/Emotes.cs" />
+    <Compile Include="../app/ArtIntros.cs" Link="Shared/ArtIntros.cs" />
+    <Compile Include="../app/DoorIntro.cs" Link="Shared/DoorIntro.cs" />
+    <Compile Include="../app/Squad.cs" Link="Shared/Squad.cs" />
     <EmbeddedResource Include="../assets/sprites/*.png" LogicalName="Capri.Sprite.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/voice/*.wav" LogicalName="Capri.Voice.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/icon-tray.png" LogicalName="Capri.Icon.png" />
     <EmbeddedResource Include="../assets/words/*.txt" LogicalName="Capri.Words.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/cursor.png" LogicalName="Capri.Cursor.png" />
     <EmbeddedResource Include="../assets/startup/*.png" LogicalName="Capri.Startup.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="../assets/holocall/idle.png;../assets/holocall/speaking.png;../assets/holocall/thinking.png" LogicalName="Capri.Holocall.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="../assets/holocall/intro-30.zip" LogicalName="Capri.Holocall.intro.zip" />
     <EmbeddedResource Include="../assets/holocall/live/*.png" LogicalName="Capri.Holocall.Live.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/holocall/calls-card.jpg" LogicalName="Capri.Holocall.calls-card.jpg" />
-    <EmbeddedResource Include="../assets/pad/*.png;../assets/pad/*.jpg" LogicalName="Capri.Pad.%(Filename)%(Extension)" />
     <AvaloniaResource Include="../assets/fonts/CapriMainframe-Bold.ttf" Link="Assets/CapriMainframe-Bold.ttf" />
     <AvaloniaResource Include="../assets/fonts/ShareTechMono-Regular.ttf" Link="Assets/ShareTechMono-Regular.ttf" />
     <AvaloniaResource Include="../assets/fonts/Barlow*.ttf" Link="Assets/%(Filename)%(Extension)" />
     <AvaloniaResource Include="../assets/fonts/Rajdhani-*.ttf" Link="Assets/%(Filename)%(Extension)" />
     <AvaloniaResource Include="../assets/fonts/Oxanium-*.ttf" Link="Assets/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/sfx/*.wav" LogicalName="Capri.Sfx.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/pad/*.png;../assets/pad/*.jpg" LogicalName="Capri.Pad.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/her-computer/*.png" LogicalName="Capri.Her.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/blueprints/*" LogicalName="Capri.Blueprints.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/emotes/*.zip" LogicalName="Capri.Emote.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/intros/peek/*.png" LogicalName="Capri.Intro.peek.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/intros/plug/*.png" LogicalName="Capri.Intro.plug.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/intros/up-close/*.png" LogicalName="Capri.Intro.up-close.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/holocall/intro-30.zip" LogicalName="Capri.Holo.intro-30.zip" />
+    <EmbeddedResource Include="../assets/holocall/opening.pcm" LogicalName="Capri.Holo.opening.pcm" />
+    <EmbeddedResource Include="../lib/nanodet/nanodet-plus-m-1.5x_416-op9.onnx" LogicalName="Capri.Eyes.NanoDet416.onnx" />
+    <EmbeddedResource Include="../lib/nanodet/LICENSE" LogicalName="Capri.Eyes.License" />
+    <EmbeddedResource Include="../lib/nanodet/NOTICE.txt" LogicalName="Capri.Eyes.Notice" />
+    <EmbeddedResource Include="../discord-companion/companion.mjs;../discord-companion/package.json;../discord-companion/package-lock.json" LogicalName="Capri.Discord.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../assets/holocall/*.png" LogicalName="Capri.Holocall.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/fonts/Barlow-OFL.txt" LogicalName="Capri.Font.Barlow-OFL.txt" />
   </ItemGroup>
   <PropertyGroup>

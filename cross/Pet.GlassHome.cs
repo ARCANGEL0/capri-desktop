@@ -7,6 +7,7 @@ namespace CapriDesktop
     {
         internal const string PrivacyPage = "https://capriai.app/privacy/";
         internal const string SupportPage = "https://ko-fi.com/lachysdev";
+        internal const string ModRulesPage = "https://capriai.app/privacy/#mods";
         private bool glassSheetsReady;
 
         internal string GlassHomeBrain { get { return MainframeBrainKindLabel.ToUpperInvariant(); } }
@@ -41,11 +42,11 @@ namespace CapriDesktop
 
         internal bool GlassHologram { get { return Saved.Hologram; } }
 
-        internal bool GlassInCall { get { return conversing || holoCall != null; } }
+        internal bool GlassInCall { get { return conversing || liveCall != null; } }
 
         internal HoloCallView GlassCallView()
         {
-            if (holoCall != null) return holoCall.Canvas.View;
+            if (liveCall != null) return liveCall.Canvas.View;
             if (!conversing && !Listening && !Talk.Thinks && !Talk.Aloud) return null;
             return new HoloCallView
             {
@@ -91,6 +92,7 @@ namespace CapriDesktop
                 case "join": Browse(DiscordPage); break;
                 case "help": Browse(HelpPage); break;
                 case "support": Browse(SupportPage); break;
+                case "modrules": Browse(ModRulesPage); break;
             }
         }
 
@@ -126,6 +128,27 @@ namespace CapriDesktop
                 pick.ToggleType = MenuItemToggleType.Radio;
                 pick.IsChecked = Math.Abs(BodySize - size) < .5;
                 menu.Items.Add(pick);
+            }
+            return menu;
+        }
+
+        internal ContextMenu GlassGamesMenu()
+        {
+            ContextMenu menu = GlassMenu();
+            string[] names = { "chess", "connect_four", "tic_tac_toe", "rock_paper_scissors" };
+            string[] titles = { "Chess", "Connect four", "Tic-tac-toe", "Rock, paper, scissors" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                string name = names[i];
+                menu.Items.Add(GlassItem(titles[i], delegate { Talk.Answer("(mini game)", MiniTool(new ToolArguments { Name = name, Action = "open" })); }));
+            }
+            if (HideSeekDesk)
+            {
+                menu.Items.Add(GlassItem("Hide-and-seek", delegate { string line = StartHideAndSeek(); if (line != null) Talk.Answer("(hide-and-seek)", line); }));
+                MenuItem nudge = GlassItem("Hide-and-seek: Nudge", delegate { SetHideAndSeekNudge(!Saved.HideAndSeekNudge); });
+                nudge.ToggleType = MenuItemToggleType.CheckBox;
+                nudge.IsChecked = Saved.HideAndSeekNudge;
+                menu.Items.Add(nudge);
             }
             return menu;
         }

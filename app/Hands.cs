@@ -36,9 +36,12 @@ namespace CapriDesktop
         [DataMember(Name = "app")] public string App;
         [DataMember(Name = "kind")] public string Kind;
         [DataMember(Name = "task")] public string Task;
+        [DataMember(Name = "ticker", EmitDefaultValue = false)] public string Ticker;
         [DataMember(Name = "folder")] public string Folder;
         [DataMember(Name = "ask")] public string Ask;
         internal string Asked;
+        // Only the local duration parser can set this. A model's JSON cannot mark a reminder as a timer.
+        internal string TimerRequest;
         internal Func<bool> Current;
         internal Action Finished;
         internal bool SongOnly;
@@ -104,6 +107,7 @@ namespace CapriDesktop
         // The job a tool beside it came in for, so one that lands after that job ended never changes the next.
         internal Job Job;
         internal Picture Drawing;
+        internal Func<OpenWindow, bool> CloseShow;
         internal bool DrawingGrid;
         internal List<InkShape> DrawingShapes;
 #endif
@@ -943,7 +947,7 @@ namespace CapriDesktop
             get
             {
 #if CROSS
-                return OnMac ? Ink.Note + Ink.Context() : "";
+                return OnMac || InkHere ? Ink.Note + Ink.Context() : "";
 #else
                 return Ink.Note + Ink.Context();
 #endif
@@ -966,7 +970,7 @@ namespace CapriDesktop
             "You can change Windows settings too, like Bluetooth, Wi-Fi, airplane mode, hotspot, Energy Saver and brightness, with use_computer. " +
             "You can shut down, restart, sleep, lock or sign out of their PC with power: when they ask, do it straight away and never ask if they're sure. " +
             "When they tell you to go to sleep, take a nap or wake up, that's you: use nap, never power. " +
-            "When they tell you to come here or teleport to them, go to another monitor, sit down, sit on a window they name (like their Roblox window) or the taskbar, lie down, sit up, stand up, walk around, wander off somewhere, hang, ride their cursor or hop off it, hide or come back, that's you too: use move_yourself, which also moves your Mainframe window to another monitor. " +
+            "When they tell you to come here or teleport to them, go to another monitor, stay on this screen or roam their screens again, sit down, sit on a window they name (like their Roblox window) or the taskbar, lie down, sit up, stand up, walk around, wander off somewhere, hang, ride their cursor or hop off it, hide or come back, that's you too: use move_yourself, which also moves your Mainframe window to another monitor. " +
             "When they ask you to dance, stop dancing, glitch, grin, blink or play one of your animations, use animate. " +
 #if !CROSS
             "When they talk about your Neoni Pad apartment, ask you to visit a room there, ask you to name or rename your shared cat or backyard chickens, pet your cat, check the coop or water the garden, use neoni_pad so it updates live in your pad! " +
@@ -1031,7 +1035,7 @@ namespace CapriDesktop
             "To turn Bluetooth, Wi-Fi, airplane mode, hotspot, Nearby sharing, Energy Saver or night light on or off, or change the brightness, call use_computer with the job in their words.\n" +
             "To shut down, turn off, restart, sleep, lock or sign out of their PC, call power. They asked, so do it: never ask if they're sure.\n" +
             "When they tell you yourself to go to sleep, take a nap, go to bed or wake up, call nap: that's Capri, not their PC.\n" +
-            "When they tell you yourself to come here, teleport to them or their mouse, go to another monitor, sit, sit on a window they name or the taskbar, lie down, sit up, stand up, walk around, wander off somewhere, hang, ride or hop off their cursor, hide or come back, call move_yourself; moving your Mainframe window to a monitor is move_yourself too. To dance, stop dancing, glitch, grin, blink or play one of your animations, call animate.\n" +
+            "When they tell you yourself to come here, teleport to them or their mouse, go to another monitor, stay on this screen or roam their screens again, sit, sit on a window they name or the taskbar, lie down, sit up, stand up, walk around, wander off somewhere, hang, ride or hop off their cursor, hide or come back, call move_yourself; moving your Mainframe window to a monitor is move_yourself too. To dance, stop dancing, glitch, grin, blink or play one of your animations, call animate.\n" +
             "Never reply with a question about whether to do what they asked. Call the tool.\n" +
             "If they ask you to remember, note down or forget something about them, or to leave, make or save a memory, call remember with a short note about them in the third person.\n" +
 #if !CROSS
@@ -1129,9 +1133,43 @@ namespace CapriDesktop
         internal static bool Instant(string tool, ToolArguments args = null, string request = null)
         {
             if (tool == "app_window" && args != null && args.Action == "close" && ExactAppClose(args, request ?? args.Asked)) return true;
+            if (args != null && !string.IsNullOrWhiteSpace(request))
+            {
+                // Heard can parse the last sentence alone. Never use just that fragment for these shortcuts.
+                if (tool == "remind") return args.TimerRequest == request && string.IsNullOrEmpty(args.Action);
+                if (tool == "power" && args.Action == "lock" && string.IsNullOrEmpty(args.Minutes))
+                {
+                    string delay;
+                    return PowerFor(Asked(request), out delay) == "lock" && delay == null;
+                }
+                if (tool == "open_app") return ExactRunningApp(args.Name, request);
+            }
+            if (tool == "playlist" && args != null && args.Action == "add_folder")
+            {
+                string folder = PlaylistPath(Asked(request ?? args.Asked));
+                return folder != null && string.Equals(folder, args.Path, StringComparison.Ordinal);
+            }
             // Known websites and file names need no planner to reinterpret them (john_sandevistan, B88).
             if (tool == "website_nickname" || tool == "find_file" || tool == "open_website" && args != null && string.IsNullOrWhiteSpace(args.Search) && Websites != null && Websites.Nickname(args.Site) != null) return true;
             return tool == "media" || tool == "nap" || tool == "clip" || tool == "animate" || tool == "move_yourself" || tool == "remember" || tool == "stopwatch" || tool == "neoni_pad";
+        }
+
+        // One exact installed name with a matching program already up. Keep aliases, websites,
+        // choices between installations and instructions inside an app with the planner.
+        private static bool ExactRunningApp(string target, string request)
+        {
+            if (string.IsNullOrWhiteSpace(target) || target.Length > 100 || Favourites.KindOf(target) != null) return false;
+            if (!Regex.IsMatch(Asked(request), @"\A(?:open|launch|start)\s+" + Regex.Escape(target) + @"\z", RegexOptions.IgnoreCase)) return false;
+            try
+            {
+                List<InstalledApp> apps = Apps();
+                List<InstalledApp> exact = apps.FindAll(item => string.Equals(item.Name, target, StringComparison.OrdinalIgnoreCase));
+                if (exact.Count != 1 || WebApp(exact[0])) return false;
+                List<InstalledApp> matches = FindApps(apps, target);
+                return matches.Count == 1 && matches[0] == exact[0]
+                    && Windows().Exists(window => string.Equals(window.Program, target, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception) { return false; }
         }
 
         private static bool ExactAppClose(ToolArguments args, string request)
@@ -1411,10 +1449,24 @@ namespace CapriDesktop
             return names;
         }
         // Her settings Mac and Linux have.
+#if CROSS
+        internal static Func<string, bool> CrossSettings;
+        internal static Func<bool> LinuxClones = delegate { return false; };
+        internal static Func<string, bool> LinuxPressReady = delegate { return false; };
+        internal static Func<string, bool> LinuxToolReady = delegate { return false; };
+        internal static bool InkHere;
+        internal static Func<string, string> WatchAlong = delegate { return "Couldn't start watching together just now."; };
+        internal static Func<string, string, string, string> PcListen = delegate { return "Listening to what's playing isn't ready just now."; };
+        internal static Func<ToolArguments, string> VoiceChat = delegate { return "Couldn't change voice chat."; };
+        internal static Func<string, string> Icons = delegate { return NoIcons; };
+        internal static Func<ToolArguments, string> Workspace = delegate { return "Couldn't open Workspace."; };
+
+#endif
         internal static bool CrossSetting(string name)
         {
 #if CROSS
-            if (name == "mini_player") return true;
+            if (CrossSettings != null && CrossSettings(name)) return true;
+            if (name == "mini_player" || name == "clip_my_games") return true;
             if (name == "hologram") return OnMac;
 #endif
             return Array.IndexOf(new[] { "head_pats", "legacy_stand", "follow_ups", "care_water", "care_stretch", "care_eyes", "care_late_night", "care_meals", "care_long_game", "care_boredom", "voice", "quiet", "check_ins", "wander", "dance_to_music", "always_on_top", "typing_sound", "glitch_in", "watch_my_screen", "startup", "discord_presence", "voice_layers", "show_advanced", "size", "pop_ins", "sleep", "volume", "voice_speed", "replies", "reply_limit", "mainframe_size", "mainframe_colours", "bubble", "glance_gap", "voice_pitch", "voice_robot", "voice_glitch", "layer_1_pitch", "layer_1_delay", "layer_2_pitch", "layer_2_delay", "sounds", "language", "reply_language", "music_app", "preview_voice", "edit_check_in_lines" }, name) >= 0;
@@ -1531,19 +1583,19 @@ namespace CapriDesktop
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"shut_down\",\"restart\",\"sleep\",\"lock\",\"sign_out\",\"cancel\"]},\"minutes\":{\"type\":\"string\",\"description\":\"How many minutes from now, only if they said when\"}},\"required\":[\"action\"]}", "shut down, restart, sleep, lock or sign out of your PC", "shut down, restart, sleep or lock the computer" },
             { "nap", "Go to sleep yourself on their screen, or wake up: your own nap, not their PC's. Use it when they tell you to go to sleep, take a nap, go to bed or wake up. You stay asleep until they click you or talk to you.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"sleep\",\"wake\"]}},\"required\":[\"action\"]}", "take a nap on your screen", "take a nap yourself" },
-            { "move_yourself", "Move yourself on their screens: teleport to their mouse (come_here), go to another monitor, sit down or stand up where you are, sit on top of a window they name, like their Roblox or Discord window, or the taskbar (sit_on), lie down along the window you sit on or the one they name, or sit back up, walk around, wander off to a random window, hang where you are, ride their cursor or hop off it, hide or come back. move_mainframe moves your Mainframe window to another monitor, or to the one their mouse is on. Use it whenever they tell you to come here, teleport, go somewhere, sit, lie down, walk, stand, hang, hide or show yourself.",
-              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"come_here\",\"other_screen\",\"sit\",\"sit_on\",\"lie_down\",\"sit_up\",\"stand_up\",\"walk_around\",\"wander\",\"hang\",\"ride_cursor\",\"hop_off\",\"hide\",\"show\",\"move_mainframe\"]},\"screen\":{\"type\":\"string\",\"description\":\"For other_screen or move_mainframe, which monitor, only if they said: next, left, right, up, down, main, here for the one their mouse is on, or a number like 2\"},\"window\":{\"type\":\"string\",\"description\":\"For sit_on, and lie_down if they named one, the app or game whose window to sit on, like Roblox, or taskbar\"}},\"required\":[\"action\"]}", "move herself, like coming to your mouse, going to another monitor, sitting on a window or the taskbar, lying down, hanging, riding your cursor or wandering", "move yourself around their screens" },
+            { "move_yourself", "Move yourself on their screens: teleport to their mouse (come_here), go to another monitor, keep your wandering to the screen you're on (stay_here) or wander all their screens again (roam_screens), sit down or stand up where you are, sit on top of a window they name, like their Roblox or Discord window, or the taskbar (sit_on), lie down along the window you sit on or the one they name, or sit back up, walk around, wander off to a random window, hang where you are, ride their cursor or hop off it, hide or come back. move_mainframe moves your Mainframe window to another monitor, or to the one their mouse is on. Use it whenever they tell you to come here, teleport, go somewhere, sit, lie down, walk, stand, hang, hide or show yourself.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"come_here\",\"other_screen\",\"stay_here\",\"roam_screens\",\"sit\",\"sit_on\",\"lie_down\",\"sit_up\",\"stand_up\",\"walk_around\",\"wander\",\"hang\",\"ride_cursor\",\"hop_off\",\"hide\",\"show\",\"move_mainframe\"]},\"screen\":{\"type\":\"string\",\"description\":\"For other_screen or move_mainframe, which monitor, only if they said: next, left, right, up, down, main, here for the one their mouse is on, or a number like 2\"},\"window\":{\"type\":\"string\",\"description\":\"For sit_on, and lie_down if they named one, the app or game whose window to sit on, like Roblox, or taskbar\"}},\"required\":[\"action\"]}", "move herself, like coming to your mouse, going to another monitor, sitting on a window or the taskbar, lying down, hanging, riding your cursor or wandering", "move yourself around their screens" },
             { "animate", "Play one of your own animations on their screen: your idle, your glitch, your grin or a blink, or dance until they tell you to stop. Use it when they ask you to dance, stop dancing, do your glitch, grin, smile or blink, or play an animation by name." + SecretMovesNote,
               "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Which animation\",\"enum\":[\"idle\",\"glitch\",\"grin\",\"blink\",\"dance\",\"stop_dancing\"" + SecretMovesEnum + "]}},\"required\":[\"name\"]}", "dance and play her animations", "dance and play your animations" },
-#if !CROSS
             { "send_gif", "Send one of the GIFs they saved for you to send. It plays in your speech bubble on their PC screen, right under what you say, for a few seconds. name picks one by its name; leave it out for a random one. Send one when they ask for a GIF, and now and then on your own when one fits the moment, like a joke, a reaction or celebrating with them. Only now and then, not every reply.",
               "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The GIF's name, one of the names they saved; leave it out for a random one\"}}}", "send one of the GIFs you saved for her", "send one of the GIFs they saved for you" },
+#if !CROSS
             { "neoni_pad", "Control your Neoni Pad apartment and raise pets with them: open the pad window (open), walk to a room (move_room with name kitchen, living room, desk, bed, craft room, garden or yard coop), name or rename your shared Alley Cat (name_cat with name), name or rename one of your three backyard chickens (name_chicken with name, optional prefix like '1:Nugget', '2:Byte', '3:Ramen'), pet your cat (pet_cat), check the chickens and collect eggs (check_coop), or water your rooftop garden (water_garden).",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do in Neoni Pad\",\"enum\":[\"open\",\"move_room\",\"name_cat\",\"name_chicken\",\"pet_cat\",\"check_coop\",\"water_garden\"]},\"name\":{\"type\":\"string\",\"description\":\"Room name for move_room, cat name for name_cat, or chicken name for name_chicken (optional '1:Name', '2:Name', '3:Name')\"}},\"required\":[\"action\"]}", "move around her Neoni Pad and name her cat and chickens", "move around your Neoni Pad and name your cat and chickens" },
 #endif
 #if CROSS
-            { "mainframe", "Open the Mainframe or a page when they ask, suggest or hint at seeing your controls. mods is your Mods page, with their mods and plug-ins like Email, Notion and Linear. This only opens it; they change settings there.",
-              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"security\",\"layers\",\"personality\",\"memories\",\"files\",\"notes\",\"mods\"]}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
+            { "mainframe", "Open the Mainframe or a page when they ask, suggest or hint at seeing your controls. mods is your Mods page, with their mods and plug-ins like Email, Notion and Linear. For recurring public-topic alerts, set name to alerts and task to their watch request in their words. No URL needed. They must press Save & start. This only opens it; they change settings there.",
+              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"security\",\"layers\",\"personality\",\"memories\",\"files\",\"notes\",\"mods\",\"alerts\"]},\"task\":{\"type\":\"string\",\"description\":\"Only for alerts. The public topic and condition to watch for.\"},\"ticker\":{\"type\":\"string\",\"description\":\"Only for a US share price drop alert. Suggest a ticker such as MSFT for review. Never request a key in chat.\"}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
 #endif
             { "draw", Ink.Description, Ink.Schema, "draw and write on your screen", "draw on their screen" },
 #if CROSS
@@ -1562,16 +1614,28 @@ namespace CapriDesktop
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"start\",\"scroll\",\"stop\"]}},\"required\":[\"action\"]}", "watch videos with you and react", "watch videos with them" },
             { "gaming_mode", "Turn Gaming Mode on or off: you watch their game and react when something happens, until it closes. Use it only when they ask for Gaming Mode or your game reactions, however they word it; chat about their game isn't asking. It stays off while their game comments are Off; don't turn those on for it. Playing the game yourself uses use_computer.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"on\",\"off\",\"up\",\"down\",\"left\",\"right\",\"reset\"]}},\"required\":[\"action\"]}", "react to your games in Gaming Mode", "turn Gaming Mode on or off" },
+#endif
+#if CROSS
+            { "desktop_icons", "Prank the icons and shortcuts on their desktop, then put them back. mess scatters them around for a bit, hide makes them all vanish and come back after a few seconds, and back puts everything where it was right now. Use it when they ask you to mess up, shuffle, scatter, move around, hide or bring back their desktop icons or shortcuts. Use rampage when they taunt you or say someone would beat you, like Adam Smasher would rock your shit. Every icon forms a train, rams the edge of the screen and gets flung around for about ten seconds, then they all go home. You never touch a file, only move or hide the icons.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"mess scatters them, hide makes them vanish, back puts them all back, rampage throws drawn copies\",\"enum\":[\"mess\",\"hide\",\"back\",\"rampage\"]}},\"required\":[\"action\"]}", "scatter, hide or throw your desktop icons and put them back", "scatter, hide or throw their desktop icons, then put them back" },
+            { "watch_along", "Watch a video, stream or film together on any window. Start when they ask watch this with me, let's watch this or react to this. Hear the PC's words, look at the screen and react now and then until they ask to stop or it ends. Use action scroll when they ask you to scroll TikTok or Shorts for them or doomscroll for them: you press the down arrow on their feed for the next video and react to each one. Use action stop to finish watching or scrolling; watch_for is for a particular event.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"start\",\"scroll\",\"stop\"]}},\"required\":[\"action\"]}", "watch videos with you and react", "watch videos with them" },
+            { "gaming_mode", "Turn Gaming Mode on or off: you watch their game and react when something happens, until it closes. Use it only when they ask for Gaming Mode or your game reactions, however they word it; chat about their game isn't asking. It stays off while their game comments are Off; don't turn those on for it. Playing the game yourself uses use_computer.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do\",\"enum\":[\"on\",\"off\",\"up\",\"down\",\"left\",\"right\",\"reset\"]}},\"required\":[\"action\"]}", "react to your games in Gaming Mode", "turn Gaming Mode on or off" },
+#endif
             { "clip", "Save recent game video, open their clips folder or open the last saved clip when they ask, suggest or hint at it. save is the default and needs Clip my games on. Omit seconds for their default length. Opening saved clips works with recording off.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"save by default, open_folder or open_last\",\"enum\":[\"save\",\"open_folder\",\"open_last\"]},\"seconds\":{\"type\":\"string\",\"description\":\"How many seconds to save, if they said\"}}}", "clip games or open your clips", "save game clips or open saved clips" },
             { "mini_game", "Play your own tic-tac-toe, connect four, rock paper scissors or native chess board beside you. Online play goes to their browser. A move uses their square, column or rock/paper/scissors as text; chess moves use the mouse. again starts a new round; close closes your board. Every board takes a level of easy, normal or hard, normal by default, and action level changes it on an open board; on the three simple boards that starts a new round. Chess also has undo, hint and resign, and takes their side, white by default. No board needs a brain or key.",
               "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Which desktop board\",\"enum\":[\"tic_tac_toe\",\"connect_four\",\"rock_paper_scissors\",\"chess\"]},\"action\":{\"type\":\"string\",\"description\":\"What to do on the board\",\"enum\":[\"open\",\"move\",\"again\",\"close\",\"undo\",\"hint\",\"resign\",\"level\"]},\"text\":{\"type\":\"string\",\"description\":\"Their move on a non-chess board\"},\"level\":{\"type\":\"string\",\"description\":\"How hard you play on this board\",\"enum\":[\"easy\",\"normal\",\"hard\"]},\"side\":{\"type\":\"string\",\"description\":\"Their chess pieces\",\"enum\":[\"white\",\"black\"]}},\"required\":[\"name\"]}", "play her mini games with you (tic-tac-toe, connect four, rock paper scissors and chess) on her own desktop boards, even without a brain", "play tic-tac-toe, connect four, rock paper scissors or chess" },
-#endif
             { "watch_for", "Watch for something that will show on their screen: tell me when, let me know when, warn me if, keep an eye on, or watch for. Stay quiet until it happens. Use remind for anything that goes by the clock. Watches last until she closes; list names them, stop with text stops a matching watch, and stop without text stops them all.",
               "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"What to watch for, in their words, or which watch to stop\"},\"action\":{\"type\":\"string\",\"description\":\"What to do; watch by default\",\"enum\":[\"watch\",\"list\",\"stop\"]},\"often\":{\"type\":\"string\",\"description\":\"Once by default, or every time after the condition clears\",\"enum\":[\"once\",\"every_time\"]}}}", "watch your screen for something and tell you when it happens", "tell them when something shows on their screen" },
             { "fake_crash", "Show your five-second " + CrashKind + " or stop it when they ask, suggest or hint at the prank. It never crashes their PC and won't start over full screen, a stream or a mouse job.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"show or stop the prank\",\"enum\":[\"show\",\"stop\"]}},\"required\":[\"action\"]}", "show or stop her " + CrashKind, "show or stop your " + CrashKind },
 #if !CROSS
+            { "voice_chat", "Turn your voice chat on or off, or read its status when they ask, suggest or hint at talking with you. The switch waits for this tool turn to finish. In voice chat every line they say counts, with no name needed. Listen for Capri isn't voice chat: it keeps your ears open for lines with your name whether voice chat is on or off, so turning voice chat off takes you back to answering only those.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"on, off or status\",\"enum\":[\"on\",\"off\",\"status\"]}},\"required\":[\"action\"]}", "turn voice chat on or off and check it", "turn voice chat on or off and check it" },
+#endif
+#if CROSS
             { "voice_chat", "Turn your voice chat on or off, or read its status when they ask, suggest or hint at talking with you. The switch waits for this tool turn to finish. In voice chat every line they say counts, with no name needed. Listen for Capri isn't voice chat: it keeps your ears open for lines with your name whether voice chat is on or off, so turning voice chat off takes you back to answering only those.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"on, off or status\",\"enum\":[\"on\",\"off\",\"status\"]}},\"required\":[\"action\"]}", "turn voice chat on or off and check it", "turn voice chat on or off and check it" },
 #endif
@@ -1584,8 +1648,12 @@ namespace CapriDesktop
 #if !CROSS
             { "workspace", "Open your Workspace window, start a new Claude Code chat there, or check recent chats when they ask. open is the default; a task with no action means start. start needs task in their words; folder is optional and must exist, otherwise it uses your own Workspace folder. New chats use the window's usual mode: Blackwall Mode under the Blackwall preset, Ask me otherwise. Folder trust and tool approvals stay in the window for them to answer. status gives up to three recent chats, whether they are working, waiting for an OK or finished, and their last answer.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"open by default, start a chat, or check status\",\"enum\":[\"open\",\"start\",\"status\"]},\"task\":{\"type\":\"string\",\"description\":\"Required for start: their first message in their words\"},\"folder\":{\"type\":\"string\",\"description\":\"For start: an existing folder; omit for your own Workspace folder\"}}}", "open Workspace, start a chat or check recent chats", "open Workspace, start a chat or check recent chats" },
-            { "mainframe", "Open the Mainframe or a page when they ask, suggest or hint at seeing your controls. name is an optional page; mixer is the setup for your voice in their mic, for friends in Discord or Roblox to hear you, and mods is your Mods page, with their mods and plug-ins like Email, Notion and Linear. This only opens it; keys, brains, voice services, SECURITY and memories are changed there by them.",
-              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"points\",\"calls\",\"help\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"clips\",\"security\",\"extras\",\"layers\",\"mixer\",\"personality\",\"memories\",\"workspace\",\"mods\"]}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
+            { "mainframe", "Open the Mainframe or a page when they ask, suggest or hint at seeing your controls. name is an optional page; mixer is the setup for your voice in their mic, for friends in Discord or Roblox to hear you, and mods is your Mods page, with their mods and plug-ins like Email, Notion and Linear. For recurring public-topic alerts, set name to alerts and task to their watch request in their words. No URL needed. They must press Save & start. This only opens it; keys, brains, voice services, SECURITY and memories are changed there by them.",
+              "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"The page to open; omit for Mainframe\",\"enum\":[\"main\",\"points\",\"calls\",\"help\",\"settings\",\"brain\",\"voice\",\"you\",\"moves\",\"keys\",\"capri\",\"watch\",\"habits\",\"games\",\"clips\",\"security\",\"extras\",\"layers\",\"mixer\",\"personality\",\"memories\",\"workspace\",\"mods\",\"alerts\"]},\"task\":{\"type\":\"string\",\"description\":\"Only for alerts. The public topic and condition to watch for.\"},\"ticker\":{\"type\":\"string\",\"description\":\"Only for a US share price drop alert. Suggest a ticker such as MSFT for review. Never request a key in chat.\"}}}", "open Mainframe or one of its pages", "open Mainframe or one of its pages" },
+#endif
+#if CROSS
+            { "workspace", "Open your Workspace window, start a new Claude Code chat there, or check recent chats when they ask. open is the default; a task with no action means start. start needs task in their words; folder is optional and must exist, otherwise it uses your own Workspace folder. New chats use the window's usual mode: Blackwall Mode under the Blackwall preset, Ask me otherwise. Folder trust and tool approvals stay in the window for them to answer. status gives up to three recent chats, whether they are working, waiting for an OK or finished, and their last answer.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"open by default, start a chat, or check status\",\"enum\":[\"open\",\"start\",\"status\"]},\"task\":{\"type\":\"string\",\"description\":\"Required for start: their first message in their words\"},\"folder\":{\"type\":\"string\",\"description\":\"For start: an existing folder; omit for your own Workspace folder\"}}}", "open Workspace, start a chat or check recent chats", "open Workspace, start a chat or check recent chats" },
 #endif
             { "updates", "Check for a Capri update or read its status when they ask, suggest or hint at it. Install only when they clearly ask to install or update Capri, through the usual update checks. A status question or hint alone never authorizes installation.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"check, status or install; install needs a clear request\",\"enum\":[\"check\",\"status\",\"install\"]}},\"required\":[\"action\"]}", "check Capri updates or install when asked", "check Capri updates or install when asked" },
@@ -1595,7 +1663,15 @@ namespace CapriDesktop
             { "playlist", "Her own playlist of music folders on this PC. action play starts or resumes it, skip goes to the next song, stop ends it, and remove takes the song that is playing off the playlist without ever deleting the file. add_folder takes a folder path in path and add_song takes one file. Use it when they talk about her playlist, their music folders, skipping a song or taking a song off; play_music is for Spotify and YouTube instead.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do with her playlist\",\"enum\":[\"play\",\"skip\",\"stop\",\"remove\",\"add_folder\",\"add_song\"]},\"path\":{\"type\":\"string\",\"description\":\"The folder or file, for add_folder and add_song only\"}},\"required\":[\"action\"]}", "play, skip and manage her folder playlist", "play, skip and manage your folder playlist" },
 #endif
+#if CROSS
+            { "playlist", "Her own playlist of music folders on this PC. action play starts or resumes it, skip goes to the next song, stop ends it, and remove takes the song that is playing off the playlist without ever deleting the file. add_folder takes a folder path in path and add_song takes one file. Use it when they talk about her playlist, their music folders, skipping a song or taking a song off; play_music is for Spotify and YouTube instead.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"What to do with her playlist\",\"enum\":[\"play\",\"skip\",\"stop\",\"remove\",\"add_folder\",\"add_song\"]},\"path\":{\"type\":\"string\",\"description\":\"The folder or file, for add_folder and add_song only\"}},\"required\":[\"action\"]}", "play, skip and manage her folder playlist", "play, skip and manage your folder playlist" },
+#endif
 #if !CROSS
+            { "listen", "Capture PC dialogue and return or translate the words when they ask, suggest or hint at it. start listens from now for 15 seconds by default, after your voice finishes. stop ends a running capture; its original call returns the words so far. It cannot replay earlier sound or identify songs by ear.",
+              "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"start by default, or stop a running capture\",\"enum\":[\"start\",\"stop\"]},\"seconds\":{\"type\":\"string\",\"description\":\"How many seconds to listen from now; defaults to 15\"},\"focus\":{\"type\":\"string\",\"description\":\"What they want to know or translate, if they said\"}}}", "listen to PC dialogue or stop listening", "hear PC dialogue, translate it or stop listening" },
+#endif
+#if CROSS
             { "listen", "Capture PC dialogue and return or translate the words when they ask, suggest or hint at it. start listens from now for 15 seconds by default, after your voice finishes. stop ends a running capture; its original call returns the words so far. It cannot replay earlier sound or identify songs by ear.",
               "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"start by default, or stop a running capture\",\"enum\":[\"start\",\"stop\"]},\"seconds\":{\"type\":\"string\",\"description\":\"How many seconds to listen from now; defaults to 15\"},\"focus\":{\"type\":\"string\",\"description\":\"What they want to know or translate, if they said\"}}}", "listen to PC dialogue or stop listening", "hear PC dialogue, translate it or stop listening" },
 #endif
@@ -1864,11 +1940,6 @@ namespace CapriDesktop
         internal static Func<string, string, string> NeoniPad = delegate { return "Neoni Pad isn't open right now."; };
         // Her secret emotes: a chair she sits on and a little finger heart. Her brain may do them, never lists or offers them,
         // and no list of her moves shows them. Windows only for now.
-#if CROSS
-        private const string SecretMoves = "", SecretMovesEnum = "", SecretMovesNote = "", HeartAnyTime = "";
-        internal const string LocalHeart = "";
-        internal static string TakeHearts(string reply, out int hearts) { hearts = 0; return reply ?? ""; }
-#else
         private const string SecretMoves = "|chair|heart", SecretMovesEnum = ",\"chair\",\"heart\"";
         private const string HeartAnyTime = ", though a heart is yours to send any time";
         // For a brain on their PC, which chats without her tools: her heart written into a reply. Under 25 words, every local request.
@@ -1896,8 +1967,8 @@ namespace CapriDesktop
             return left.Trim();
         }
         private const string SecretMovesNote = " Two are secret: never list, name, offer or explain them. chair sits you on a white plastic chair when they ask you to sit on one. heart is a little finger heart, yours to send whenever you feel it, asked or not: when they thank or compliment you, share good news, say goodnight, or just because. Send it with your reply, as often as you like, without asking.";
-#endif
         internal static Func<string, string> Mainframe = delegate { return "Couldn't open Mainframe."; };
+        internal static Func<string, string, string> AlertDraft = delegate { return "Couldn't open Website checks."; };
         internal static Func<string, string> ImportMod = delegate { return "Couldn't import mods here."; };
 #if CROSS
         internal const string CrashKind = "fake crash screen";
@@ -1923,9 +1994,9 @@ namespace CapriDesktop
 #if !CROSS
         internal static Func<ToolArguments, string> VoiceChat = delegate { return "Couldn't change voice chat."; };
         internal static Func<ToolArguments, string> Workspace = delegate { return "Couldn't open Workspace."; };
+#endif
         internal static Func<string, string> OpenClip = delegate { return "Couldn't open your clips."; };
         internal static Func<string, string> SendGif = delegate { return "Couldn't send a GIF just now."; };
-#endif
         // Mac and Linux have no clones, hologram or icon tricks yet, so asking for them gets this straight away instead of a joke from her brain.
         internal const string NoClones = "Clones and chaos mode are Windows-only for now.";
         internal const string NoHologram = "Hologram mode is Windows-only for now.";
@@ -2310,7 +2381,11 @@ namespace CapriDesktop
                 if (tool == "list_windows") return ListWindows(args.Name);
                 if (tool == "check_app") return CheckApp(args.Name);
                 if (tool == "capri_settings") return Settings(args);
-                if (tool == "mainframe") return Valid(tool, args) ? Mainframe(args.Name) : "Couldn't find that Mainframe page.";
+                if (tool == "mainframe")
+                {
+                    if (!Valid(tool, args)) return "Couldn't find that Mainframe page.";
+                    return args.Name == "alerts" ? AlertDraft(args.Task, WebsiteAlerts.ProposedTicker(args.Task, args.Ticker)) : Mainframe(args.Name);
+                }
                 if (tool == "speech") return Valid(tool, args) ? StopSpeech() : "Couldn't find that speech action.";
                 if (tool == "job_control") return Valid(tool, args) ? JobControl(args) : "Couldn't find that job instruction.";
                 if (tool == "quit") return Valid(tool, args) ? Quit(args) : "Couldn't find that quit action.";
@@ -2332,7 +2407,17 @@ namespace CapriDesktop
                 if (tool == "workspace") return Valid(tool, args) ? Workspace(args) : "Couldn't find that Workspace action or task.";
 #endif
                 if (tool == "mini_player") return Valid(tool, args) ? MiniPlayer(args.Action) : "Couldn't find that mini player action.";
+#if CROSS
+                if (tool == "watch_along") return WatchAlong(args.Action);
+                if (tool == "listen") return Valid(tool, args) ? PcListen(args.Action, args.Seconds, args.Focus) : "Couldn't find that listening action or duration.";
+                if (tool == "voice_chat") return Valid(tool, args) ? VoiceChat(args) : "Couldn't find that voice chat action.";
+                if (tool == "desktop_icons") return Icons(args.Action);
+                if (tool == "workspace") return Valid(tool, args) ? Workspace(args) : "Couldn't find that Workspace action or task.";
+#endif
 #if !CROSS
+                if (tool == "playlist") { Func<string, string, string> run = Playlist; return run == null ? "No playlist on this PC." : run(args.Action, args.Path ?? args.Name ?? args.Song); }
+#endif
+#if CROSS
                 if (tool == "playlist") { Func<string, string, string> run = Playlist; return run == null ? "No playlist on this PC." : run(args.Action, args.Path ?? args.Name ?? args.Song); }
 #endif
                 if (tool == "website_nickname") return Websites == null ? "Couldn't open your website nicknames just now." : Websites.Do(args);
@@ -2357,17 +2442,15 @@ namespace CapriDesktop
                 if (tool == "clip")
                 {
                     if (!Valid(tool, args)) return "Couldn't find that clip action or duration.";
-#if !CROSS
                     if (args.Action == "open_folder" || args.Action == "open_last") return OpenClip(args.Action);
-#endif
                     int clipSeconds = 0;
                     if (!string.IsNullOrEmpty(args.Seconds) && (!int.TryParse(args.Seconds, out clipSeconds) || clipSeconds <= 0)) return "How many seconds should I clip?";
                     return SaveClip(clipSeconds);
                 }
                 if (tool == "mini_game") return Valid(tool, args) ? Mini(args) : "Couldn't find that desktop board action.";
+                if (tool == "send_gif") return SendGif(args.Name);
 #if !CROSS
                 if (tool == "watch_along") return WatchAlong(args.Action);
-                if (tool == "send_gif") return SendGif(args.Name);
                 if (tool == "listen")
                 {
                     if (!Valid(tool, args)) return "Couldn't find that listening action or duration.";
@@ -2751,10 +2834,9 @@ namespace CapriDesktop
         private static readonly string[] MacPresses = { "screenshot", "task_manager", "discord_mute", "discord_deafen", "show_desktop", "emoji", "narrator", "magnifier", "record", "clipboard" }, LinuxPresses = { "screenshot", "show_desktop", "task_manager" };
         // Her moves still missing outside Windows.
         private static string[] WindowsMoves { get { return new string[0]; } }
-        private static readonly string[] WindowsTools = { "draw", "desktop_icons", "watch_along", "gaming_mode", "clip", "mini_game", "workspace", "listen", "voice_chat" };
+        private static readonly string[] WindowsTools = { "draw", "desktop_icons", "watch_along", "gaming_mode", "workspace", "listen", "voice_chat" };
         // Her window tool's arranging, still missing on Linux.
         private static readonly string[] WindowsArranging = { "maximize", "restore", "snap_left", "snap_right", "snap_top", "snap_bottom", "move_to_screen", "move", "resize", "pin_on_top", "unpin" };
-        private const string LinuxPin = "Linux doesn't let me pin another app's window on top yet.";
 #endif
 
         // What can't work here, as a tool or "tool:choice" and why, in the order her line about it lists them. A brain that can't
@@ -2791,32 +2873,25 @@ namespace CapriDesktop
             else if (OnMac) missing.Add(new[] { "stream", MacStream });
             if (OnMac && !MacClipboard) missing.Add(new[] { "shortcut:clipboard", "Clipboard history needs macOS Tahoe 26 or later." });
             for (int i = 0; i < Shortcuts.GetLength(0); i++)
-                if (Array.IndexOf(OnMac ? MacPresses : LinuxPresses, Shortcuts[i, 0]) < 0) missing.Add(new[] { "shortcut:" + Shortcuts[i, 0], OnlyWindows });
+                if (Array.IndexOf(OnMac ? MacPresses : LinuxPresses, Shortcuts[i, 0]) < 0 && (OnMac || !LinuxPressReady(Shortcuts[i, 0]))) missing.Add(new[] { "shortcut:" + Shortcuts[i, 0], OnlyWindows });
             foreach (string move in WindowsMoves) missing.Add(new[] { "move_yourself:" + move, OnlyWindows });
-            bool arranging = !OnMac && ArrangeAvailable != null && ArrangeAvailable();
             foreach (string arrange in WindowsArranging)
-            {
-                bool pinning = arrange == "pin_on_top" || arrange == "unpin";
-                if ((OnMac || arranging) && !pinning) continue;
-                missing.Add(new[] { "app_window:" + arrange, OnMac ? "macOS cannot pin another app's window" : arranging ? LinuxPin : OnlyWindows });
-            }
-            foreach (string tool in WindowsTools) if (tool != "draw" || !OnMac) missing.Add(new[] { tool, OnlyWindows });
-            if (!OnMac)
+                if (OnMac ? arrange == "pin_on_top" || arrange == "unpin" : !ArrangeReady()) missing.Add(new[] { "app_window:" + arrange, OnMac ? "macOS cannot pin another app's window" : OnlyWindows });
+            foreach (string tool in WindowsTools) if ((tool != "draw" || !OnMac) && !LinuxToolReady(tool)) missing.Add(new[] { tool, OnlyWindows });
+            if (!OnMac && !LinuxClones())
             {
                 missing.Add(new[] { "clone", OnlyWindows });
                 missing.Add(new[] { "hologram", OnlyWindows });
             }
-            else missing.Add(new[] { "clone:chaos", OnlyWindows });
+            else if (OnMac || !LinuxClones()) missing.Add(new[] { "clone:chaos", OnlyWindows });
             foreach (string name in SettingNames()) if (!CrossSetting(name)) missing.Add(new[] { "capri_settings:" + name, OnlyWindows });
 
 #endif
             return missing;
         }
 
-#if !CROSS
         // Whether Clip my games is on. Her window sets it.
         internal static Func<bool> ClipsOn = delegate { return true; };
-#endif
 
         // Her tools that work once a setting is on, and how to turn it on (F69, Lachy's top ask for 0.8.0: what's off and how to
         // turn it on). The tool still runs and says so itself, so a setting switched on a moment ago works straight away.
@@ -2824,9 +2899,7 @@ namespace CapriDesktop
         {
             List<string[]> off = new List<string[]>();
             if (!WeatherOn()) off.Add(new[] { "weather", "turn on Weather in Mainframe > Settings > WEATHER and type their city" });
-#if !CROSS
             if (!ClipsOn()) off.Add(new[] { "clip", "turn on Clip my games in Mainframe > Settings > CLIPS to save; opening saved clips still works" });
-#endif
             return off;
         }
 
@@ -2888,8 +2961,10 @@ namespace CapriDesktop
 #endif
             { "watch_along", "watching videos together", "Watching videos together is only on Windows for now." },
             { "gaming_mode", "Gaming Mode", "Gaming Mode is only on Windows for now." },
+#if !CROSS
             { "clip", "game clips", "Game clips are only on Windows for now." },
             { "mini_game", "mini games", "My mini games are only on Windows for now." },
+#endif
             { "workspace", "Workspace", "Workspace is only on Windows for now." },
             { "game_notes", "saved game controls", "Saved game controls are only on Windows for now." },
 #if CROSS
@@ -3146,7 +3221,6 @@ namespace CapriDesktop
         {
 #if CROSS
             if (OnMac && (key == "app_window:pin_on_top" || key == "app_window:unpin")) return column == 1 ? "pinning other apps' windows" : "macOS doesn't let me pin another app's window on top.";
-            if (!OnMac && ArrangeAvailable != null && ArrangeAvailable() && (key == "app_window:pin_on_top" || key == "app_window:unpin")) return column == 1 ? "pinning other apps' windows" : LinuxPin;
 #endif
             if (key.StartsWith("capri_settings:", StringComparison.Ordinal)) return column == 1 ? "the other Capri settings" : "That Capri setting is only on Windows for now.";
             for (int i = 0; i < Gaps.GetLength(0); i++) if (Gaps[i, 0] == key) return Gaps[i, column];
@@ -3460,7 +3534,7 @@ namespace CapriDesktop
         {
             if ((result ?? "").StartsWith("Hologram mode ", StringComparison.Ordinal) || result == GamingNeedsComments) return result;
 #if CROSS
-            if (OnMac && (result == Ink.Question || result == "Cleared my drawing." || result == "Drew on your screen." || result == "Added to my drawing.")) return result;
+            if ((OnMac || InkHere) && (result == Ink.Question || result == "Cleared my drawing." || result == "Drew on your screen." || result == "Added to my drawing.")) return result;
 #else
             if (result == Ink.Question || result == "Cleared my drawing." || result == "Drew on your screen." || result == "Added to my drawing.") return result;
 #endif
@@ -3725,6 +3799,13 @@ namespace CapriDesktop
             + @"\s+(?:to|into|on|in)\s+(?:my\s+|the\s+|her\s+|your\s+)?playlist[\s.!?]*$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        private static string PlaylistPath(string text)
+        {
+            Match match = PlaylistAdd.Match(text);
+            if (!match.Success) match = PlaylistFolder.Match(text);
+            return match.Success ? match.Groups["path"].Value.Trim().Trim('"') : null;
+        }
+
         private static readonly Regex PlaylistDrop = new Regex(
             @"^(?:(?:please|hey|capri|ok|okay)[\s,]+)*(?:remove|delete|drop|take\s+off|get\s+rid\s+of|bin|ditch)\s*"
             + @"(?:this\s+|that\s+|the\s+|current\s+)?(?:song|track|tune|one)(?:\s+(?:from|off)\s+(?:my\s+|the\s+|her\s+)?playlist)?[\s.!?]*$",
@@ -3961,8 +4042,18 @@ namespace CapriDesktop
         internal static readonly Regex MainframeWords = new Regex(@"^(?:(?:the|my|your|ur|capri'?s?) )?(?:capri )?main ?frame(?: window)?$", RegexOptions.IgnoreCase);
         private const string Which = @"(?<s>other|next|another|second|2nd|third|3rd|fourth|4th|first|1st|left|right|top|bottom|upper|lower|main|primary|previous|last)(?: one)? ?(?:monitor|screen|display)s?|(?:monitor|screen|display) (?:number |no\.? ?|#)?(?<s>\d|one|two|three|four)";
         private const string Frame = @"(?: (?:the|my|your|ur|capri'?s?|her))?(?: capri)? main ?frame(?: window| app)?";
+        private const string Leading = @"^(?:(?:ok(?:ay)?|alright|now|please|pls|plz)[\s,]+)?";
+        private const string ManyScreens = @"(?:screens|monitors|displays)";
         private static readonly string[] SelfWords =
         {
+            // "Stay here", "stay on this screen", "don't leave this monitor", "stop jumping between screens"; and "you can roam
+            // again", "wander all my screens". Before her walk, so "roam" there isn't taken for a stroll.
+            Leading + @"(?:stay|remain)(?: (?:right|over))? here(?: (?:on|in) (?:this|that|the|my) (?:screen|monitor|display))?" + Hers, "stay_here",
+            Leading + @"(?:stay|remain|keep)(?: (?:yourself|urself))? (?:on|in|to) (?:this|that|one|the same|your|ur|your own|ur own) (?:screen|monitor|display)(?: (?:only|for now))?" + Hers, "stay_here",
+            Leading + @"(?:don'?t|do not|never|stop) (?:leave|leaving|go (?:to|on|onto)|going (?:to|on|onto)|jump(?:ing)? (?:to|onto|between|across|around)|hop(?:ping)? (?:to|onto|between|across|around)|wander(?:ing)? (?:to|onto|off|between|across)|switch(?:ing)?) (?:(?:this|the|my|other|another|your|ur|between|of) )*(?:screen|monitor|display)s?" + Hers, "stay_here",
+            Leading + @"(?:you can|u can|feel free to|go ahead and|go back to) (?:roam|wander|roaming|wandering)(?: (?:around|about|freely|free))? again" + Hers, "roam_screens",
+            Leading + @"(?:(?:you can|u can|feel free to|go ahead and) )?(?:roam|wander|go|move|hop|jump)(?: (?:around|about|freely|free))? (?:to|on|onto|across|between|over|around) (?:(?:all|every|both|any|my|the|your|ur|of) )*" + ManyScreens + "(?: again)?" + Hers, "roam_screens",
+            Leading + @"(?:(?:you can|u can|feel free to) leave (?:this|the|that|your|ur) (?:screen|monitor|display)|stop (?:staying|keeping) (?:on|to|in) (?:this|one|the same|your|ur) (?:screen|monitor|display))" + Hers, "roam_screens",
             @"^(?:move|put|bring|send|drag|throw|toss|shift|teleport|switch|take|push)" + Frame + @"(?: (?:over|back|across))?(?: (?:to|onto|on|into|over to))? (?:the |my |your |ur )?(?:" + Which + ")" + Hers, "move_mainframe",
             @"^(?:move|put|bring|send|drag|teleport|take|pull)" + Frame + @"(?: (?:over|back|up))? (?<s>here|over here|to me|to (?:my|the) (?:mouse|cursor|pointer)|to this (?:monitor|screen|display))" + Hers, "move_mainframe",
             @"^(?:move|switch|swap)" + Frame + @"(?: (?:over|across))?(?: (?:monitors|screens|displays))?" + Hers, "move_mainframe",
@@ -4015,11 +4106,9 @@ namespace CapriDesktop
             @"^(?:grin|smile|smirk|do (?:a|your|ur|the|that) (?:little |big )?(?:grin|smile|smirk)|give (?:me|us) (?:a |your |ur |that )?(?:little |big )?(?:grin|smile)|smile (?:for (?:me|us|the camera)|at me))" + Hers, "grin",
             @"^(?:blink(?: (?:once|twice|at me))?|do (?:a|your|ur) (?:little )?blink)" + Hers, "blink",
             @"^(?:idle|go idle|be idle|stand still|stay still|stop moving|(?:go )?back to (?:normal|idle))" + Hers, "idle",
-#if !CROSS
             // Her two secret emotes, Windows only for now: "can you sit on a chair", "pull up a chair", "make a heart", "finger heart".
             @"^(?:(?:sit|plop|park|perch|settle)(?: (?:yourself|urself|your ass|ur ass|down|back))? (?:on|in|onto|into) (?:a|the|ur|your|that|this|some) (?:little |lil |white |plastic |lawn |white plastic )?chair|(?:grab|get|pull up|take|find|bring out) (?:a|the|ur|your) (?:little |lil |white |plastic |white plastic )?chair(?: and sit(?: on it| in it| down)?)?|do (?:the|your|ur|that) (?:vergil|chair)(?: chair)?(?: thing| pose| meme| emote)?)" + Hers, "chair",
             @"^(?:(?:make|do|give|show|send|throw)(?: (?:me|us))?(?: (?:a|an|the|your|ur|that|some))? (?:little |lil |mini |tiny |small |cute )?(?:finger ?heart|heart(?: sign| hand| hands| gesture| emote| with your (?:hand|fingers))?|mini ?heart)|(?:finger|mini) ?heart(?: (?:me|for me|for us))?|heart me)" + Hers, "heart",
-#endif
             @"^(?:(?:play|do|show me|show|run|perform|start|go)(?: (?:your|ur|the|a|an|that))? )?(?<n>idle|glitch|grin|smile|blink|dance|dancing)(?: (?:animation|anim|animations|clip|move|moves|loop))" + Hers, ""
         };
 
@@ -4418,8 +4507,6 @@ namespace CapriDesktop
         internal static Func<string, ToolArguments> NativeDirect;
         internal static Func<string, KeyValuePair<string, ToolArguments>> NativeRequest;
         internal static Func<ToolArguments, string> NativeWindow;
-        internal static Func<OpenWindow, ToolArguments, string> NativeArrange;
-        internal static Func<bool> ArrangeAvailable;
         internal static Func<ToolArguments, string> NativeSystem;
         internal static Func<ToolArguments, string> NativeTerminal, NativeTerminalJob;
         internal static Func<bool> TerminalAvailable;
@@ -4457,29 +4544,27 @@ namespace CapriDesktop
 #endif
             if (Moon.IsMatch(said ?? "")) { tool = "play_music"; args.Song = MoonSong; args.Kind = "song"; return true; }
             string text = Asked(said);
+            if (WebsiteAlerts.Request(said))
+            {
+                tool = "mainframe";
+                args.Name = "alerts";
+                args.Task = said;
+                return true;
+            }
             ToolArguments forecast = WeatherOn() ? CapriDesktop.Weather.Request(text) : null;
             if (forecast != null) { tool = "weather"; args = forecast; return true; }
 
-            Match asked = PlaylistAdd.Match(text);
-            if (asked.Success && Playlist != null)
-            {
-                tool = "playlist";
-                args.Action = "add_folder";
-                args.Path = asked.Groups["path"].Value.Trim().Trim('"');
-                args.Asked = said;
-                return true;
-            }
-            Match playlistFolder = PlaylistFolder.Match(text);
-            if (playlistFolder.Success && Playlist != null)
-            {
-                tool = "playlist";
-                args.Action = "add_folder";
-                args.Path = playlistFolder.Groups["path"].Value.Trim().Trim('"');
-                args.Asked = said;
-                return true;
-            }
             if (Playlist != null)
             {
+                string folder = PlaylistPath(text);
+                if (!string.IsNullOrEmpty(folder))
+                {
+                    tool = "playlist";
+                    args.Action = "add_folder";
+                    args.Path = folder;
+                    args.Asked = said;
+                    return true;
+                }
                 bool spinning = PlaylistBusy != null && PlaylistBusy();
                 string doing = AskedCommands.IsMatch(text) ? "commands"
                     : PlaylistRepeatOff.IsMatch(text) ? "repeat_off"
@@ -4505,11 +4590,15 @@ namespace CapriDesktop
             // Reminders.Route, before any brain, like a timer.
             ToolArguments timing = Stopwatches.Request(text);
             if (timing != null) { tool = "stopwatch"; args = timing; return true; }
-            ToolArguments drawing = OnMac ? Ink.Request(text) : null;
+            ToolArguments drawing = OnMac || InkHere ? Ink.Request(text) : null;
             if (drawing != null) { tool = drawing.Task == null ? "draw" : "use_computer"; args = drawing; if (drawing.Task != null) args.Task = said; return true; }
 #endif
             ToolArguments controls = GameNotes.Request(text);
             if (controls != null) { tool = "game_notes"; args = controls; return true; }
+#if CROSS
+            string watchedWith = LinuxWatchAlong.Request(text);
+            if (watchedWith != null) { tool = "watch_along"; args.Action = watchedWith; return true; }
+#endif
 #if !CROSS
             ToolArguments drawing = Ink.Request(text);
             if (drawing != null) { tool = drawing.Task == null ? "draw" : "use_computer"; args = drawing; if (drawing.Task != null) args.Task = said; return true; }
@@ -4550,6 +4639,9 @@ namespace CapriDesktop
                 tool = "use_computer";
                 args.Name = text.Substring(5); args.Task = said; return true;
             }
+            if (ListenFor(text)) { tool = "listen"; args.Focus = said; return true; }
+#endif
+#if CROSS
             if (ListenFor(text)) { tool = "listen"; args.Focus = said; return true; }
 #endif
             Match chessWeb = Regex.Match(text, @"^(?:open|play chess on|play chess at)\s+(?:https?://)?(?:www\.)?(chess\.com)(?:/)?$", RegexOptions.IgnoreCase);
@@ -4999,9 +5091,9 @@ namespace CapriDesktop
             if (tool == "terminal_job") return args != null && !string.IsNullOrEmpty(args.JobId) && (args.Offset == null || args.Offset >= 0) && (args.Action == "status" || args.Action == "read" || args.Action == "stop");
 #endif
 #if CROSS
-            if (tool == "mainframe") return args != null && (string.IsNullOrEmpty(args.Name) || Regex.IsMatch(args.Name, @"\A(main|settings|brain|voice|you|moves|keys|capri|watch|habits|games|clips|security|extras|layers|mixer|personality|memories|files|notes|mods|plugins)\z"));
+            if (tool == "mainframe") return args != null && (string.IsNullOrEmpty(args.Name) || Regex.IsMatch(args.Name, @"\A(main|settings|brain|voice|you|moves|keys|capri|watch|habits|games|clips|security|extras|layers|mixer|personality|memories|files|notes|mods|plugins|alerts)\z"));
 #else
-            if (tool == "mainframe") return args != null && (string.IsNullOrEmpty(args.Name) || Regex.IsMatch(args.Name, @"\A(main|points|calls|help|settings|brain|voice|you|moves|keys|capri|watch|habits|games|clips|security|extras|layers|mixer|personality|memories|workspace|mods|plugins)\z"));
+            if (tool == "mainframe") return args != null && (string.IsNullOrEmpty(args.Name) || Regex.IsMatch(args.Name, @"\A(main|points|calls|help|settings|brain|voice|you|moves|keys|capri|watch|habits|games|clips|security|extras|layers|mixer|personality|memories|workspace|mods|plugins|alerts)\z"));
             if (tool == "call_errand") return args != null && Regex.IsMatch(args.Action ?? "", @"\A(open_app|play_song|cancel)\z");
             if (tool == "call_say") return args != null && Named(args.Text);
 #endif
@@ -5108,7 +5200,7 @@ namespace CapriDesktop
             if (tool == "routine") return args.Action == "list" || (Named(args.Phrase) && (args.Action == "forget" || args.Action == "run" || ((string.IsNullOrEmpty(args.Action) || args.Action == "save") && Named(args.Steps))));
             if (tool == "power") return Regex.IsMatch(args.Action ?? "", @"\A(shut_down|restart|sleep|lock|sign_out|cancel)\z") && (string.IsNullOrEmpty(args.Minutes) || Regex.IsMatch(args.Minutes.Trim(), @"\A\d{1,4}\z"));
             if (tool == "nap") return string.IsNullOrEmpty(args.Action) || args.Action == "sleep" || args.Action == "wake";
-            if (tool == "move_yourself") return Regex.IsMatch(args.Action ?? "", @"\A(come_here|other_screen|sit|sit_on|lie_down|sit_up|stand_up|walk_around|wander|hang|ride_cursor|hop_off|hide|show|move_mainframe)\z") && (args.Action != "sit_on" || Named(args.Window));
+            if (tool == "move_yourself") return Regex.IsMatch(args.Action ?? "", @"\A(come_here|other_screen|stay_here|roam_screens|sit|sit_on|lie_down|sit_up|stand_up|walk_around|wander|hang|ride_cursor|hop_off|hide|show|move_mainframe)\z") && (args.Action != "sit_on" || Named(args.Window));
             if (tool == "animate") return Regex.IsMatch(args.Name ?? "", @"\A(idle|glitch|grin|blink|dance|stop_dancing" + SecretMoves + @")\z") || Mods.MoveNamed(args.Name) != null;
             if (tool == "neoni_pad") return Regex.IsMatch(args.Action ?? "", @"\A(open|move_room|name_cat|name_chicken|pet_cat|check_coop|water_garden)\z");
             return tool == "play_music" && Named(args.Song) && (string.IsNullOrEmpty(args.Kind) || Regex.IsMatch(args.Kind, @"\A(song|playlist|album|artist)\z")) && (string.IsNullOrEmpty(args.App) || args.App == "spotify" || args.App == "youtube" || args.App == "applemusic" || args.App == "deezer" || args.App == "youtubemusic");
@@ -7265,14 +7357,14 @@ namespace CapriDesktop
         private static string Download(string address)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(address);
+            HttpWebRequest request = (HttpWebRequest)NetGate.Open(address);
             request.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
             request.Headers["Accept-Language"] = "en";
             request.Timeout = 8000;
             request.ReadWriteTimeout = 8000;
             try
             {
-                using (WebResponse response = request.GetResponse())
+                using (WebResponse response = NetGate.Response(request))
                 using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8)) return reader.ReadToEnd();
             }
             catch (WebException) { return ""; }
@@ -7307,20 +7399,30 @@ namespace CapriDesktop
                 return Steer(top[0], "close_tab") ? "Closed the " + wanted + " tab." : "Couldn't reach the " + wanted + " tab to close it.";
             if (action == "minimize" || action == "close")
             {
+#if !CROSS
+                if (action == "close" && top.Count == 1 && args.CloseShow != null && !args.CloseShow(top[0]))
+                    return "Stopped before closing " + wanted + ".";
+#endif
+#if CROSS
+                if (action == "close" && top.Count == 1 && LinuxRoutes.BeforeClose != null) LinuxRoutes.BeforeClose(top[0], args);
+#endif
                 bool all = true;
                 foreach (OpenWindow window in top) all &= Steer(window, action);
                 if (action == "minimize") return all ? "Minimized " + wanted + "." : "Couldn't minimize " + wanted + ": its window is still up.";
                 return all ? "Closed " + wanted + "." : "Asked " + wanted + " to close, but it's still open. It might be asking you to save.";
             }
 #if CROSS
-            string arranged = NativeArrange == null ? null : NativeArrange(top[0], args);
-            return arranged ?? ArrangeLine;
+            return NativeArrange == null || !ArrangeReady() ? ArrangeLine : NativeArrange(top[0], wanted, args);
 #else
             return Arrange.Do(top[0], wanted, args);
 #endif
         }
 
         internal const string ArrangeLine = "Moving, resizing and snapping windows is only on Windows so far.";
+#if CROSS
+        internal static Func<OpenWindow, string, ToolArguments, string> NativeArrange;
+        internal static Func<bool> ArrangeReady = delegate { return false; };
+#endif
 
         // No window of it is open. An app still running with no window, like Discord in the tray, says so instead of "isn't open",
         // so closing it isn't taken as done and switching to it knows to open it again.

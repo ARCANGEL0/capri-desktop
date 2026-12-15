@@ -38,6 +38,12 @@ namespace CapriDesktop
             return wrapped;
         }
 
+        private void ArriveBack(bool sat)
+        {
+            if (ribbons.Waiting) ArriveAs(sat);
+            else ArriveFx();
+        }
+
         private void ArriveFx()
         {
             if (Program.Smoke != null || !IsVisible || body.Opacity <= 0) return;

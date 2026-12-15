@@ -24,13 +24,19 @@ namespace CapriDesktop
             "CAPRI|capri|face|pk",
             "YOU|you|you|pk",
             "VOICE|voice|wave|cy",
+            "SOUNDS|sounds|speaker|cy",
             "INPUT|input|mic|cy",
             "WATCH|watch|eye|cy",
+            "GAMES|games|games|gd",
             "HABITS|habits|habits|bl",
             "MOVES|moves|moves|gd",
             "KEYS|keys|keys|bl",
             "BRAIN|brainx|brain|pk",
             "WEATHER|weather|weather|cy",
+            "DOOMSCROLL|doomscroll|hourglass|rs",
+            "HER COMPUTER|hercomp|computer|cy",
+            "CLIPS|clips|clips|gd",
+            "HER GIFS|gifs|gifs|pk",
             "SHARD|shard|shard|pk",
             "UNINSTALL|uninstall|trash|rs"
         };
@@ -112,6 +118,7 @@ namespace CapriDesktop
                 GlassFill(section, head, under[head]);
             }
             GlassExtras(made);
+            GlassLinuxExtras(made);
             made.RemoveAll(delegate(GlassSection one) { return one.Rows.Count == 0 && one.Band.Count == 0; });
             made.Sort(delegate(GlassSection one, GlassSection other) { return GlassRank(one).CompareTo(GlassRank(other)); });
             glassSections = made;
@@ -141,7 +148,7 @@ namespace CapriDesktop
             double anchor = item.Y + (head ? 5 : 0);
             int[][] folded = right ? FoldedRight : FoldedLeft;
             if (!right && HearsHere) folded = With(folded, EarsBand);
-            int[][] missing = right ? MissingRight : new[] { new[] { 428, 808 }, new[] { 832, 860 }, new[] { 916, 944 }, new[] { 1070, 1100 }, new[] { 1200, 1281 }, new[] { 1310, 1474 }, new[] { 1502, 1888 } };
+            int[][] missing = right ? MissingRight : new[] { new[] { 428, 808 }, new[] { 832, 860 }, new[] { 916, 944 }, new[] { 1070, 1100 }, new[] { 1200, 1281 }, new[] { 1310, 1474 }, new[] { 1502, 1802 } };
             if (!right && HearsHere) missing = Array.ConvertAll(missing, band => band[0] == EarsBand[0] ? new[] { ChimeBand[1], band[1] } : band);
             double y = Lift(anchor, missing, folded, false) - (head ? 5 : 0);
             if (!right && anchor >= 110 && control != answers && control != answersLabel) y += 28;
@@ -559,6 +566,70 @@ namespace CapriDesktop
         {
             GlassSection face = made.Find(delegate(GlassSection one) { return one.Id == "capri"; });
             GlassSection habits = made.Find(delegate(GlassSection one) { return one.Id == "habits"; });
+            GlassSection voice = made.Find(delegate(GlassSection one) { return one.Id == "voice"; });
+            if (voice != null)
+            {
+                string[] heard = { "Sounds", "Typing sound", "Sound set", "Chime volume", "Message sent", "Heard you", "Listening" };
+                List<GlassRow> moved = voice.Rows.FindAll(delegate(GlassRow row) { return Array.IndexOf(heard, row.Label) >= 0; });
+                if (moved.Count > 0)
+                {
+                    GlassSection sounds = GlassGroup("SOUNDS", false);
+                    foreach (GlassRow row in moved) { voice.Rows.Remove(row); sounds.Rows.Add(row); }
+                    made.Add(sounds);
+                }
+            }
+            GlassSection games = GlassGroup("GAMES", false);
+            games.Hint = "Play a mini-game with her: chess, connect four, tic-tac-toe or rock, paper, scissors.";
+            games.Band.Add(new GlassBandButton
+            {
+                Label = "Play...",
+                Press = delegate { MainframeGlass glass = pet.Glass; if (glass != null) glass.OpenMenu(pet.GlassGamesMenu()); },
+                Shown = delegate { return true; },
+                Dimmed = delegate { return false; }
+            });
+            made.Add(games);
+            GlassSection computer = GlassGroup("HER COMPUTER", false);
+            computer.Hint = "Say \"find me a recipe on your computer\" and she does it there. Beta.";
+            GlassRow own = new GlassRow { Id = GlassId("her_computer"), Label = "Her own computer", Kind = "pick", Hint = "Off by default. She gets a little computer of her own in a separate window, with a real browser on her own profile, notes and a diary. Watch her use it or give her jobs to do on it." };
+            GlassSwitchLogic(own, delegate { return pet.HerComputerOn; }, delegate { return true; }, delegate { pet.ToggleHerComputer(); });
+            computer.Rows.Add(own);
+            GlassRow open = new GlassRow { Id = GlassId("her_computer_open"), Label = "Open her computer", Kind = "act", Hint = "Open her computer's window." };
+            open.Button = delegate { return "Open"; };
+            open.Dimmed = delegate { return !pet.HerComputerOn; };
+            open.Press = delegate { if (pet.HerComputerOn) pet.OpenHerComputer(); };
+            computer.Rows.Add(open);
+            made.Add(computer);
+            GlassSection clipping = GlassGroup("CLIPS", false);
+            clipping.Hint = "FPS can drop under load or for longer clips. Folder changes apply to future clips.";
+            GlassRow clipGames = new GlassRow { Id = GlassId("clip_games"), Label = "Clip my games", Kind = "pick", Hint = "Keeps recent game video and PC sound while the game is in front. Needs ffmpeg, and wf-recorder on Wayland." };
+            GlassSwitchLogic(clipGames, delegate { return pet.ClipsOn; }, delegate { return true; }, delegate { pet.ToggleClips(); });
+            clipping.Rows.Add(clipGames);
+            GlassRow clipFolder = new GlassRow { Id = GlassId("clip_folder"), Label = "Save folder", Kind = "act", Hint = "Choose the folder for future clips." };
+            clipFolder.Value = delegate { return pet.ClipOptions.Folder; };
+            clipFolder.Button = delegate { return "Save folder"; };
+            clipFolder.Press = delegate { pet.ChooseClipFolder(); };
+            clipping.Rows.Add(clipFolder);
+            GlassRow clipOpen = new GlassRow { Id = GlassId("clip_open"), Label = "Open clips folder", Kind = "act", Hint = "Open your selected clips folder." };
+            clipOpen.Button = delegate { return "Open"; };
+            clipOpen.Press = delegate { pet.OpenClipsFolder(); };
+            clipping.Rows.Add(clipOpen);
+            GlassChoice(clipping, "clip_length", "Default length", "How long a saved clip is.", Pet.ClipLengthNames, delegate { return pet.ClipLengthStep; }, delegate(int at) { ClipSettings now = pet.ClipOptions; pet.SetClipOptions(ClipSettings.Lengths[at], now.Fps, now.Resolution, now.Mbps); });
+            GlassChoice(clipping, "clip_rate", "Frame rate", "FPS can drop under load or for longer clips.", Pet.ClipRateNames, delegate { return pet.ClipRateStep; }, delegate(int at) { ClipSettings now = pet.ClipOptions; pet.SetClipOptions(now.Seconds, ClipSettings.Rates[at], now.Resolution, now.Mbps); });
+            GlassChoice(clipping, "clip_size", "Resolution", "The most her clips record at.", Pet.ClipSizeNames, delegate { return pet.ClipSizeStep; }, delegate(int at) { ClipSettings now = pet.ClipOptions; pet.SetClipOptions(now.Seconds, now.Fps, ClipSettings.Sizes[at], now.Mbps); });
+            GlassChoice(clipping, "clip_bits", "Video bitrate", "Higher looks sharper and makes bigger files.", Pet.ClipBitNames, delegate { return pet.ClipBitStep; }, delegate(int at) { ClipSettings now = pet.ClipOptions; pet.SetClipOptions(now.Seconds, now.Fps, now.Resolution, ClipSettings.Bitrates[at]); });
+            made.Add(clipping);
+            GlassSection gifs = GlassGroup("HER GIFS", false);
+            gifs.Hint = "GIFs she can send in her speech bubble. Up to " + GifShelf.Most + ", 8 MB each. Rename or remove them in their folder.";
+            GlassRow gifAdd = new GlassRow { Id = GlassId("gif_add"), Label = "Add GIFs", Kind = "act", Hint = "Pick GIFs for her to send." };
+            gifAdd.Value = delegate { int count = GifShelf.Names().Count; return count == 0 ? "None yet" : count + (count == 1 ? " GIF" : " GIFs"); };
+            gifAdd.Button = delegate { return "Add"; };
+            gifAdd.Press = delegate { pet.PickGifs(); };
+            gifs.Rows.Add(gifAdd);
+            GlassRow gifOpen = new GlassRow { Id = GlassId("gif_open"), Label = "Open GIFs folder", Kind = "act", Hint = "Rename or remove her GIFs there." };
+            gifOpen.Button = delegate { return "Open"; };
+            gifOpen.Press = delegate { pet.OpenGifsFolder(); };
+            gifs.Rows.Add(gifOpen);
+            made.Add(gifs);
             if (face != null)
             {
                 GlassAct(face, "x_hide", "Show or hide her", "act", showHide, GlassMain(showHide));
@@ -577,6 +648,33 @@ namespace CapriDesktop
             NeonButton help = GlassKeyed(0, "Help");
             if (help != null) GlassAct(habits, "x_help", "Help", "act", help, GlassMain(help), null, "Open");
             GlassAct(habits, "x_support", "Support Capri", "act", support, GlassMain(support), null, "Open");
+        }
+
+        internal static void BandChecks(Pet pet, List<string> checks)
+        {
+            Mainframe frame = new Mainframe(pet);
+            try
+            {
+                List<GlassSection> made = frame.GlassSections();
+                GlassSection doom = made.Find(one => one.Id == "doomscroll"), shard = made.Find(one => one.Id == "shard");
+                if (doom == null || shard == null) throw new Exception("DOOMSCROLL or SHARD lost its own page.");
+                if (!doom.Rows.Exists(row => row.Label == "Scroll limit") || doom.Band.Exists(band => (band.Label ?? "").IndexOf("SHARD", StringComparison.OrdinalIgnoreCase) >= 0) || doom.Rows.Exists(row => (row.Label ?? "").IndexOf("shard", StringComparison.OrdinalIgnoreCase) >= 0))
+                    throw new Exception("DOOMSCROLL took SHARD's rows.");
+            }
+            finally { frame.Close(); }
+            checks.Add("PASS her glass settings give DOOMSCROLL, SHARD and UNINSTALL their own pages on Mac and Linux");
+        }
+
+        private void GlassChoice(GlassSection section, string id, string label, string hint, string[] names, Func<int> index, Action<int> pick)
+        {
+            GlassRow row = new GlassRow { Id = GlassId(id), Label = label, Kind = "pick", Hint = hint };
+            row.Options = delegate { return names; };
+            row.Index = index;
+            row.Value = delegate { int at = index(); return at >= 0 && at < names.Length ? names[at] : ""; };
+            row.OptionEnabled = delegate(int at) { return at >= 0 && at < names.Length; };
+            row.Pick = delegate(int at) { if (row.OptionEnabled(at) && at != index()) pick(at); };
+            row.Step = delegate(int by) { int at = Math.Max(0, Math.Min(names.Length - 1, index() + by)); if (at != index()) pick(at); };
+            section.Rows.Add(row);
         }
 
         internal static int GlassRank(Mainframe owner, string label, string section, string hint, string asked)

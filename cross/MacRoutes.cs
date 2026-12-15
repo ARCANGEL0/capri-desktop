@@ -11,9 +11,8 @@ namespace CapriDesktop
             Hands.NativeDirect = mac ? null : LinuxRoutes.Direct;
             Hands.NativeRequest = mac ? Request : LinuxRoutes.Request;
             Hands.NativeWindow = mac ? null : LinuxRoutes.Window;
-            HyprlandDesktop desktop = mac ? null : HyprlandDesktop.Current;
-            Hands.NativeArrange = desktop == null ? null : desktop.Arrange;
-            Hands.ArrangeAvailable = desktop == null ? null : () => desktop != null;
+            Hands.NativeArrange = mac ? null : LinuxRoutes.Arrange;
+            Hands.ArrangeReady = delegate { return !mac && (HyprlandDesktop.Current != null || DeskHands.Current() != null && DeskHands.Of(DeskHands.Current()) != null); };
             Hands.NativeSystem = mac ? null : LinuxRoutes.System;
             Hands.NativeWebsite = mac ? Website : LinuxRoutes.Website;
         }
@@ -42,8 +41,6 @@ namespace CapriDesktop
             Func<string, ToolArguments> directWas = Hands.NativeDirect;
             Func<string, KeyValuePair<string, ToolArguments>> requestWas = Hands.NativeRequest;
             Func<ToolArguments, string> windowWas = Hands.NativeWindow, systemWas = Hands.NativeSystem, websiteWas = Hands.NativeWebsite;
-            Func<OpenWindow, ToolArguments, string> arrangeWas = Hands.NativeArrange;
-            Func<bool> arrangeAvailableWas = Hands.ArrangeAvailable;
             Func<string, string[], string> runWas = Music.Run;
             Func<ToolArguments, string> jobWas = Hands.NativeTerminalJob;
             Func<bool> terminalWas = Hands.TerminalAvailable;
@@ -58,8 +55,8 @@ namespace CapriDesktop
                 {
                     Hands.OnMac = mac;
                     Hands.Kit kit = Hands.KitFor();
-                    string[] names = { "watch_for", "fake_crash", "speech", "job_control", "quit", "updates", "mini_player" };
-                    string[] actions = { "list", "show", "stop", "status", "quit", "check", "show" };
+                    string[] names = { "watch_for", "fake_crash", "speech", "job_control", "quit", "updates", "mini_player", "clip" };
+                    string[] actions = { "list", "show", "stop", "status", "quit", "check", "show", "save" };
                     for (int i = 0; i < names.Length; i++)
                     {
                         string marker = "\"name\":\"" + names[i] + "\"";
@@ -68,8 +65,9 @@ namespace CapriDesktop
                             || Hands.Valid(names[i], null) || Hands.Valid(names[i], new ToolArguments { Action = "invalid" }))
                             throw new Exception("A cross tool lost its catalog row or argument checks: " + names[i]);
                     }
-                    foreach (string name in new[] { "desktop_icons", "watch_along", "gaming_mode", "clip", "mini_game", "voice_chat", "listen" })
-                        if (kit.Has(name) || kit.Tools.Contains("\"name\":\"" + name + "\"")) throw new Exception("A Windows tool was exposed: " + name);
+                    if (!kit.Has("mini_game") || !kit.Tools.Contains("\"name\":\"mini_game\"") || !kit.ClaudeTools.Contains("\"name\":\"mini_game\"")) throw new Exception("Her mini game boards aren't offered to her brain on Mac or Linux.");
+                    foreach (string name in new[] { "desktop_icons", "watch_along", "gaming_mode", "voice_chat", "listen" })
+                        if ((kit.Has(name) || kit.Tools.Contains("\"name\":\"" + name + "\"")) && !Hands.LinuxToolReady(name)) throw new Exception("A Windows tool was exposed: " + name);
                     Hands.TerminalAvailable = () => false;
                     foreach (string name in new[] { "run_terminal", "terminal_job" })
                         if (Hands.KitFor().Has(name) || Hands.Unable(name, new ToolArguments()) == null) throw new Exception("An unavailable terminal tool had no refusal: " + name);
@@ -77,7 +75,7 @@ namespace CapriDesktop
                     foreach (string name in new[] { "run_terminal", "terminal_job" })
                         if (Hands.Unable(name, new ToolArguments()) == null) throw new Exception("An unwired terminal tool had no refusal: " + name);
                 }
-                checks.Add("PASS seven cross tools reach both catalogs and validate arguments; Windows tools and unavailable terminals stay refused");
+                checks.Add("PASS eight cross tools reach both catalogs and validate arguments; Windows tools and unavailable terminals stay refused");
                 Music.Run = (file, args) =>
                 {
                     if (file != "/usr/bin/open" || args.Length != 1) throw new Exception("The Mac local URL command changed.");
@@ -146,7 +144,6 @@ namespace CapriDesktop
             {
                 Hands.NativeDirect = directWas; Hands.NativeRequest = requestWas;
                 Hands.NativeWindow = windowWas; Hands.NativeSystem = systemWas; Hands.NativeWebsite = websiteWas;
-                Hands.NativeArrange = arrangeWas; Hands.ArrangeAvailable = arrangeAvailableWas;
                 Music.Run = runWas; Hands.NativeTerminalJob = jobWas; Hands.TerminalAvailable = terminalWas;
                 Watching.Quiet = quietWas;
                 Hands.Run = openWas; Hands.OnMac = macWas;
