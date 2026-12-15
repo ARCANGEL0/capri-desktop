@@ -655,9 +655,9 @@ namespace CapriDesktop
             if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
             {
                 // Her ears are the speech models in her ears folder, plus the STT providers from Cyberspace G2.
-                Named("Her ears", 0, 428);
+                Named("STT provider", 0, 428);
                 NeonPicker ears = null;
-                ears = Picker("Her ears", 184, 431, 172, () =>
+                ears = Picker("STT provider", 184, 431, 172, () =>
                 {
                     string[] names = SttChoices();
                     ears.Options(names);

@@ -567,6 +567,22 @@ namespace CapriDesktop
             GlassSection face = made.Find(delegate(GlassSection one) { return one.Id == "capri"; });
             GlassSection habits = made.Find(delegate(GlassSection one) { return one.Id == "habits"; });
             GlassSection voice = made.Find(delegate(GlassSection one) { return one.Id == "voice"; });
+            GlassSection setupSection = made.Find(delegate(GlassSection one) { return one.Id == "setup"; });
+            GlassSection input = made.Find(delegate(GlassSection one) { return one.Id == "input"; });
+            if (voice != null && setupSection != null)
+            {
+                string[] speaking = { "Voice", "Set up your voice model", "Setup guide", "Cloud voice", "Cloud voice API key", "ElevenLabs API key", "Voice ID", "ElevenLabs voice", "Speech model", "Cloud voice name", "OpenRouter voice", "OpenRouter model", "Voice server", "Test voice" };
+                List<GlassRow> tts = setupSection.Rows.FindAll(delegate(GlassRow row) { return Array.IndexOf(speaking, row.Label) >= 0; });
+                foreach (GlassRow row in tts) setupSection.Rows.Remove(row);
+                voice.Rows.InsertRange(0, tts);
+            }
+            if (voice != null && input != null)
+            {
+                string[] hearing = { "STT provider", "Open ears folder", "STT API key", "STT model", "STT language" };
+                List<GlassRow> stt = voice.Rows.FindAll(delegate(GlassRow row) { return Array.IndexOf(hearing, row.Label) >= 0; });
+                foreach (GlassRow row in stt) voice.Rows.Remove(row);
+                input.Rows.AddRange(stt);
+            }
             if (voice != null)
             {
                 string[] heard = { "Sounds", "Typing sound", "Sound set", "Chime volume", "Message sent", "Heard you", "Listening" };

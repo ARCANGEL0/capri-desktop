@@ -3562,9 +3562,9 @@ namespace CapriDesktop
                 if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
                 {
                     // Open ears folder ends 50 below the top of her ears picker, and the MOVES heading starts 32 above Wander.
-                    Control earsRow = frame.Row("Her ears"), wander = frame.Row("Wander");
+                    Control earsRow = frame.Row("STT provider"), wander = frame.Row("Wander");
                     if (!earsRow.IsVisible || Canvas.GetTop(earsRow) + 50 > Canvas.GetTop(wander) - 32)
-                        throw new Exception("Her ears rows are hidden under MOVES: " + Canvas.GetTop(earsRow) + " / " + Canvas.GetTop(wander));
+                        throw new Exception("STT provider rows are hidden under MOVES: " + Canvas.GetTop(earsRow) + " / " + Canvas.GetTop(wander));
                     pet.SetAdvancedSettings(false);
                     if (earsRow.IsVisible || !frame.Row("Volume").IsVisible) throw new Exception("Simple Settings didn't fold her ears with the rest of VOICE.");
                     pet.SetAdvancedSettings(true);
