@@ -2928,6 +2928,9 @@ namespace CapriDesktop
             }
             finally
             {
+                nameMicGate = false;
+                nameBarPaused = false;
+                nameRetryAt = Now;
                 if (FinishListening(turn)) NotifySettings();
             }
         }

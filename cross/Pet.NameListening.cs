@@ -14,6 +14,7 @@ namespace CapriDesktop
         [DataMember] internal bool ListenCapri;
         [DataMember] internal bool ListenCapriHold;
         [DataMember] internal string ListenCapriHoldContext;
+        [DataMember] internal string ListenCapriHoldMic;
         [DataMember] internal string[] NameAliases;
     }
 
@@ -63,6 +64,8 @@ namespace CapriDesktop
         private bool nameBarPaused;
         private double nameHeardAt = double.NegativeInfinity;
         private bool nameLockPaused;
+        private bool nameMicGate, nameDeliberate;
+        internal const string NameMicChangedStatus = "Name listening stopped after a state change. Turn Listen for Capri off and on to resume.";
         private bool nameActivationNote;
         private string nameIdentity, nameStatus = "Local name listening is off.";
         private double nextNameIdentityCheck, macSpeechUntil;
@@ -134,7 +137,13 @@ namespace CapriDesktop
                 Voice.Silence = () => { Limbs.Hush(); macSpeechUntil = Now + 0.7; };
             }
             bool staleHold = Saved.ListenCapriHold && !NameHoldContextMatches();
+            bool micMoved = staleHold && Saved.ListenCapriHoldMic != null && Saved.ListenCapriHoldMic != NameMic();
             if (staleHold) ClearNameHold();
+            if (micMoved && Saved.ListenCapri)
+            {
+                nameMicGate = true;
+                nameStatus = NameMicChangedStatus;
+            }
             nameStartup = Saved.ListenCapri && !staleHold && !(OperatingSystem.IsLinux() && Saved.ListenCapriHold);
             if (Saved.ListenCapri && Saved.ListenCapriHold && !nameStartup)
             {
@@ -151,6 +160,21 @@ namespace CapriDesktop
 
         private void GateNamePlayback() => nameEars.GateForPlayback();
 
+        private string NameMic() => Saved.MicrophoneNode + "|" + Saved.MicrophoneFingerprint;
+
+        private bool NameMicMoved(NameContext from) => from != null && (from.Source != Saved.MicrophoneNode || from.Fingerprint != Saved.MicrophoneFingerprint);
+
+        private void StopForChangedContext(NameContext from)
+        {
+            if (NameMicMoved(from))
+            {
+                nameMicGate = true;
+                StopNameListening(NameMicChangedStatus);
+                return;
+            }
+            StopNameListening("Restarting name listening after a settings change.");
+        }
+
         private void DropNameHoldForChangedContext()
         {
             if (!Saved.ListenCapriHold && !nameLockPaused) return;
@@ -162,6 +186,7 @@ namespace CapriDesktop
         {
             Saved.ListenCapriHold = false;
             Saved.ListenCapriHoldContext = null;
+            Saved.ListenCapriHoldMic = null;
             Save();
             nameLockPaused = false;
         }
@@ -181,6 +206,7 @@ namespace CapriDesktop
         {
             Saved.ListenCapriHold = true;
             Saved.ListenCapriHoldContext = NameHoldContext();
+            Saved.ListenCapriHoldMic = NameMic();
             Save();
         }
 
@@ -207,7 +233,7 @@ namespace CapriDesktop
             {
                 if (nameContext != null && !SameNameContext(nameContext))
                 {
-                    if (!nameStopped) StopNameListening("Restarting name listening after a settings change.");
+                    if (!nameStopped) StopForChangedContext(nameContext);
                     return;
                 }
                 if (!nameStopped)
@@ -235,6 +261,7 @@ namespace CapriDesktop
 
         private void EnableNameListening(bool on)
         {
+            nameMicGate = false;
             if (on && OperatingSystem.IsLinux() && Saved.ListenCapriHold)
             {
                 bool? locked = LockedForNameListening();
@@ -317,6 +344,7 @@ namespace CapriDesktop
             nameStartup = false;
             nameLockPaused = false;
             nameBarPaused = false;
+            nameDeliberate = status == "Local name listening is off." || status == "Local name listening stopped.";
             nameEars.Stop();
             SetNameStatus(status);
         }
@@ -516,7 +544,7 @@ namespace CapriDesktop
                 {
                     if (ticket != nameEpoch || nameStopped || !Saved.ListenCapri) return;
                     if (!current || !SameNameContext(captured))
-                    { StopNameListening("Restarting name listening after a settings change."); return; }
+                    { StopForChangedContext(captured); return; }
                     if (providerGeneration != (captured.Provider?.Generation ?? 0)) return;
                     if (NameBarred || Chimes.Masking || SpeechAudio.MicrophoneHeld || (OperatingSystem.IsMacOS() && Now < macSpeechUntil) || !nameEars.IsCurrent(transcript)) return;
                     NameLineAccepted(transcript.Text);
@@ -555,14 +583,22 @@ namespace CapriDesktop
             if (OperatingSystem.IsLinux() && Saved.ListenCapri) ObserveNameLock(locked);
             if (nameStopped)
             {
+                if (nameBarPaused && nameContext != null && !SameNameContext(nameContext) && NameMicMoved(nameContext))
+                {
+                    nameBarPaused = false;
+                    nameMicGate = true;
+                    SetNameStatus("The listening context changed. Turn Listen for Capri off and on to resume.");
+                    return;
+                }
                 if (nameBarPaused && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked) &&
                     (nameContext == null || SameNameContext(nameContext)))
                 {
                     nameBarPaused = false;
+                    nameMicGate = false;
                     StartNameListening();
                     return;
                 }
-                if (Now >= nameRetryAt && !nameChoosing && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked))
+                if (Now >= nameRetryAt && !nameMicGate && !nameLockPaused && !nameDeliberate && !nameChoosing && Saved.ListenCapri && !nameClosed && !NameBarredAt(locked))
                 {
                     nameRetryAt = Now + 3;
                     StartNameListening();
@@ -581,7 +617,7 @@ namespace CapriDesktop
                 }
                 if (contextChanged)
                 {
-                    StopNameListening("Restarting name listening after a settings change.");
+                    StopForChangedContext(nameContext);
                     return;
                 }
                 StopNameListening(NameBarStatus());
@@ -590,7 +626,7 @@ namespace CapriDesktop
             }
             if (nameStarting || !nameEars.Active)
             {
-                if (!nameStarting && !nameChoosing && !nameStopped && Now >= nameRetryAt && Saved.ListenCapri && !NameBarredAt(locked) &&
+                if (!nameStarting && !nameChoosing && !nameStopped && !nameMicGate && Now >= nameRetryAt && Saved.ListenCapri && !NameBarredAt(locked) &&
                     (nameContext == null || SameNameContext(nameContext)))
                 {
                     nameRetryAt = Now + 3;
@@ -614,7 +650,7 @@ namespace CapriDesktop
                 {
                     nameChecking = false;
                     if (ticket == nameEpoch && !nameStopped && (!current || !SameNameContext(captured)))
-                        StopNameListening("Restarting name listening after a settings change.");
+                        StopForChangedContext(captured);
                 });
             });
         }

@@ -133,6 +133,7 @@ namespace CapriDesktop
 
         internal void SaveInputMicrophone(string node)
         {
+            nameMicGate = false;
             Saved.InputMicrophone = string.IsNullOrWhiteSpace(node) ? null : node;
             Save();
             RefreshMicrophones(() =>
