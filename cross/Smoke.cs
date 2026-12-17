@@ -3182,7 +3182,7 @@ namespace CapriDesktop
             pill = pill && talk.Pill.IsVisible;
             bool bubble = talk.Bubble.IsVisible && asked(talk.Bubble, WindowCloseReason.WindowClosing);
             talk.Update(pet.Now + 0.5);
-            bubble = bubble && !talk.Bubble.IsVisible && talk.Reply == null;
+            bubble = bubble && (!talk.Bubble.IsVisible || talk.Bubble.Leaving) && talk.Reply == null;
             talk.Answer("(closed)", "Still here, choom.");
             bubble = bubble && talk.Bubble.IsVisible && talk.Reply == "Still here, choom.";
             talk.Open();

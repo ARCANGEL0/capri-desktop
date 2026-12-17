@@ -73,6 +73,7 @@ namespace CapriDesktop
         }
 
         internal PixelRect PanelOnScreen { get { return panelOnScreen; } }
+        internal bool Leaving { get { return shown && motion.Leaving; } }
 
         public override void Hide()
         {
@@ -89,7 +90,7 @@ namespace CapriDesktop
             {
                 bool up = tall <= roomAbove || roomAbove >= roomBelow;
                 int left = Math.Max(area.X, Math.Min(area.Right - wide, head.X - (int)(wide * 0.6)));
-                return (new PixelPoint(left, up ? head.Y - tall + (int)(6 * scale) : feet.Y + (int)((Pill.Tall + 6) * scale)), up);
+                return (new PixelPoint(left, up ? head.Y - tall + (int)(2 * scale) : feet.Y + (int)((Pill.Tall + 6) * scale)), up);
             });
         }
 

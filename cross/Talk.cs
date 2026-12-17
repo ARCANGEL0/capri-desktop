@@ -687,8 +687,8 @@ namespace CapriDesktop
             byte[] probe = Read(1, 1, delegate(DrawingContext context) { context.FillRectangle(new SolidColorBrush(Color.FromRgb(255, 0, 0)), new Rect(0, 0, 1, 1)); });
             bool rgba = probe[0] > 200;
             if (picture != null) Sheet(picture);
-            if (Pill.Wide != 100 || Pill.Tall != 40) return "Its size changed: " + Pill.Wide + " x " + Pill.Tall;
-            if (Pill.PartAt(0, false) != 1 || Pill.PartAt(49.5, false) != 1 || Pill.PartAt(50, false) != 2 || Pill.PartAt(99.5, true) != 2 || Pill.PartAt(100, true) != 3 || Pill.PartAt(143.5, true) != 3 || Pill.PartAt(102, false) != 2) return "Its hit areas moved";
+            if (Pill.Wide != 112 || Pill.Tall != 40) return "Its size changed: " + Pill.Wide + " x " + Pill.Tall;
+            if (Pill.PartAt(0, false) != 1 || Pill.PartAt(Pill.Wide / 2 - .5, false) != 1 || Pill.PartAt(Pill.Wide / 2, false) != 2 || Pill.PartAt(Pill.Wide - .5, true) != 2 || Pill.PartAt(Pill.Wide, true) != 3 || Pill.PartAt(Pill.Wide + 43.5, true) != 3 || Pill.PartAt(Pill.Wide + 2, false) != 2) return "Its hit areas moved";
             foreach (double s in new[] { 1.0, 1.5, 2.0 })
             {
                 string at = " at " + (int)Math.Round(s * 100) + "%";
@@ -698,32 +698,37 @@ namespace CapriDesktop
                 Shot idle = new Shot(s, 0, false, false, 0, rgba), typing = new Shot(s, 1, false, false, 0, rgba), talking = new Shot(s, 2, false, false, 0, rgba);
                 Shot live0 = new Shot(s, 0, true, false, 0, rgba), live3 = new Shot(s, 0, true, false, 3, rgba), live6 = new Shot(s, 0, true, false, 6, rgba);
                 Shot hushed = new Shot(s, 0, true, true, 0, rgba), micLit = new Shot(s, 3, true, false, 0, rgba);
-                if (idle.Width != (int)Math.Round(100 * s) || idle.Height != (int)Math.Round(40 * s) || live0.Width != (int)(size.Width + Math.Round(4 * s) + size.Height)) return "Its size changed" + at;
+                if (idle.Width != (int)Math.Round(Pill.Wide * s) || idle.Height != (int)Math.Round(40 * s) || live0.Width != (int)(size.Width + Math.Round(4 * s) + size.Height)) return "Its size changed" + at;
                 foreach (Rect plate in new[] { body, mic })
                 {
                     Shot shot = plate == body ? idle : live0;
-                    int l = (int)plate.Left, t = (int)plate.Top, r = (int)plate.Right - 1, b = (int)plate.Bottom - 1, c = (int)cut;
-                    if (shot.At(l, t).A > 140 || shot.At(r, b).A > 140 || shot.At(r, t).A > 140 || shot.At(l, t + c + 1).A < 250 || shot.At(r, b - c - 1).A < 250 || shot.At(l + c + 1, t).A < 250 || shot.At(r - c - 1, b).A < 250)
+                    int l = (int)plate.Left, t = (int)plate.Top, r = (int)plate.Right - 1, b = (int)plate.Bottom - 1, c = (int)cut, e = (int)edge;
+                    int spine = (int)(plate == body ? SpineWide(s) : Math.Max(3, Math.Round(4 * s))), mid = (t + b) / 2, sheet = l + spine + (int)Math.Round(2 * s);
+                    if (shot.At(l, t).A > 140 || shot.At(l, b).A > 140 || shot.At(r, t).A > 140 || shot.At(r, b).A > 140)
                         return "Its corners aren't cut" + at;
+                    if (shot.At(l + spine / 2, mid).A < 230 || shot.At(r - c - 3, t).A < 200 || shot.At(r, t + c + 2).A < 200)
+                        return "Its spine or glass edge isn't solid" + at;
+                    int glass = shot.At((sheet + r) / 2, b - e - 2).A;
+                    if (glass < 40 || glass > 180 || shot.At(r - c - 3, t + e + 1).A > 180) return "Its glass isn't see-through" + at;
+                    if (Brightest(shot.At(r - c - 3, t)) < 150) return "Its neon edge isn't crisp" + at;
                 }
-                int x0 = (int)(body.Left + cut + 2), top = (int)(body.Top + edge), half = (int)(body.Top + Math.Floor(body.Height / 2)), side = (int)(body.Left + edge);
-                if (Brightest(idle.At(x0, top - 1)) < 150 || Brightest(idle.At(x0, top)) > 60 || Brightest(idle.At(side - 1, half)) < 150 || Brightest(idle.At(side, half)) > 60) return "Its neon edge isn't crisp" + at;
-                if (!Red(hushed.At((int)mic.Left, (int)(mic.Top + cut + 1))) || Red(live0.At((int)mic.Left, (int)(mic.Top + cut + 1)))) return "The mic button's edge didn't go red only while muted" + at;
+                Color micLive = live0.At((int)mic.Right - 1, (int)(mic.Top + cut + 2)), micHushed = hushed.At((int)mic.Right - 1, (int)(mic.Top + cut + 2));
+                if (!Red(micHushed) || Red(micLive) || !Lit(micLive)) return "The mic button's edge didn't go red only while muted" + at;
                 Rect[] pencil = Layout(s, 1, "TYPE"), wave = Layout(s, 2, "TALK"), hush = Layout(s, 2, "MUTED");
                 int letters = (int)(6 * s * s);
-                if (idle.Count(pencil[1], Grey) < letters || idle.Count(wave[1], Grey) < letters) return "Its TYPE and TALK labels are missing" + at;
-                if (typing.Count(pencil[1], Cyan) < letters || typing.Count(wave[1], Cyan) > 0 || talking.Count(wave[1], Cyan) < letters || talking.Count(pencil[1], Cyan) > 0) return "Hovering didn't light just its part cyan" + at + ": " + typing.Count(pencil[1], Cyan) + " " + typing.Count(wave[1], Cyan) + " " + talking.Count(wave[1], Cyan) + " " + talking.Count(pencil[1], Cyan) + " of " + letters + " in " + pencil[1] + " and " + wave[1];
+                if (idle.Count(pencil[1], Ink) < letters || idle.Count(wave[1], Ink) < letters) return "Its TYPE and TALK labels are missing" + at;
+                if (typing.Count(pencil[1], Lit) < letters || typing.Count(wave[1], Lit) > 0 || talking.Count(wave[1], Lit) < letters || talking.Count(pencil[1], Lit) > 0) return "Hovering didn't light just its part green" + at + ": " + typing.Count(pencil[1], Lit) + " " + typing.Count(wave[1], Lit) + " " + talking.Count(wave[1], Lit) + " " + talking.Count(pencil[1], Lit) + " of " + letters + " in " + pencil[1] + " and " + wave[1];
                 Point tip = pencil[0].Center;
-                if (!Grey(idle.At((int)tip.X, (int)tip.Y)) || !Cyan(typing.At((int)tip.X, (int)tip.Y))) return "The pencil didn't light cyan on hover" + at;
+                if (!Ink(idle.At((int)tip.X, (int)tip.Y)) || !Lit(typing.At((int)tip.X, (int)tip.Y))) return "The pencil didn't light green on hover" + at;
                 if (hushed.Count(hush[1], Red) < letters || live0.Count(hush[1], Red) > 0 || idle.Count(hush[1], Red) > 0) return "MUTED didn't show in red, or showed unmuted" + at;
                 Rect core = mic.Inflate(-cut - edge);
-                if (micLit.Count(core, Cyan) < letters || live0.Count(core, Cyan) > 0) return "Hovering the mic didn't light it cyan" + at;
+                if (micLit.Count(core, Lit) < letters || live0.Count(core, Lit) > 0) return "Hovering the mic didn't light it green" + at;
                 Rect waveBox = wave[0].Inflate(4 * s), hushBox = hush[0].Inflate(4 * s);
                 Point middle = wave[0].Center;
-                if (!Grey(idle.At((int)middle.X, (int)middle.Y)) || !Cyan(talking.At((int)middle.X, (int)middle.Y))) return "The wave didn't show" + at;
-                int quietest = live0.Count(waveBox, Cyan), middling = live3.Count(waveBox, Cyan), loudest = live6.Count(waveBox, Cyan);
+                if (!Ink(idle.At((int)middle.X, (int)middle.Y)) || !Lit(talking.At((int)middle.X, (int)middle.Y))) return "The wave didn't show" + at;
+                int quietest = live0.Count(waveBox, Lit), middling = live3.Count(waveBox, Lit), loudest = live6.Count(waveBox, Lit);
                 if (!(quietest < middling && middling < loudest)) return "The wave didn't stretch with the mic level" + at + ": " + quietest + ", " + middling + ", " + loudest;
-                if (hushed.Count(hushBox, Cyan) > 0) return "The wave lit while muted" + at;
+                if (hushed.Count(hushBox, Lit) > 0) return "The wave lit while muted" + at;
             }
             return null;
         }
@@ -771,9 +776,9 @@ namespace CapriDesktop
 
         private static int Brightest(Color c) { return Math.Max(c.R, Math.Max(c.G, c.B)); }
 
-        private static bool Grey(Color c) { return c.A > 200 && Math.Min(c.R, Math.Min(c.G, c.B)) > 80 && Brightest(c) - Math.Min(c.R, Math.Min(c.G, c.B)) < 40; }
+        private static bool Ink(Color c) { return c.A > 200 && c.R > 200 && c.G > 70 && c.G < 180 && c.B > 110; }
 
-        private static bool Cyan(Color c) { return c.A > 200 && c.G > 140 && c.B > 150 && c.R < 130; }
+        private static bool Lit(Color c) { return c.A > 200 && c.G > 160 && c.R < 120 && c.B < 170; }
 
         private static bool Red(Color c) { return c.A > 200 && c.R > 150 && c.G < 90 && c.B < 120; }
     }
