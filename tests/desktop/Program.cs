@@ -29,6 +29,7 @@ namespace CapriDesktop
     // Fail if it is reached; no compositor/model/music/log operation is silently accepted.
     internal static class Music { internal static string Run(string program, string[] args) => throw new NotSupportedException("KWin process I/O outside this test scope"); }
     internal static class Brain { internal static void Log(string topic, int status, string text) => throw new NotSupportedException("KWin log path outside this test scope"); }
+    internal static class Hands { internal static int PickScreen(int[] x, int[] y, int[] numbers, int primary, int current, int pointed, string which) => throw new NotSupportedException("Screen picking outside this test scope"); }
 
     internal static partial class DesktopTests
     {
@@ -98,7 +99,9 @@ namespace CapriDesktop
                             Windows[0]["fullscreen"] = on ? 2 : 0;
                             if (on) { Windows[0]["at"] = new JsonArray(0, 0); Windows[0]["size"] = new JsonArray(1920, 1080); }
                         }
-                        if (command.Contains("window.float") || command.Contains("floatingwindow")) Windows[0]["floating"] = true;
+                        if (command.Contains("window.float") || command.Contains("floatingwindow")) Windows[0]["floating"] = !command.Contains("action=\"disable\"");
+                        if (command.Contains("window.fullscreen({mode=\"maximized\"")) Windows[0]["fullscreen"] = JsonInt(Windows[0]["fullscreen"]) == 1 ? 0 : 1;
+                        if (command.Contains("window.pin(")) Windows[0]["pinned"] = command.Contains("action=\"enable\"");
                         Match move = Regex.Match(command, @"window\.move\(\{x=(-?\d+),y=(-?\d+)|movewindowpixel exact (-?\d+) (-?\d+)");
                         if (move.Success) Windows[0]["at"] = new JsonArray(int.Parse(move.Groups[1].Success ? move.Groups[1].Value : move.Groups[3].Value),
                             int.Parse(move.Groups[2].Success ? move.Groups[2].Value : move.Groups[4].Value));
@@ -240,53 +243,62 @@ namespace CapriDesktop
         {
             Fake fake = new Fake();
             using HyprlandDesktop service = Service(fake);
-            OpenWindow selected = service.ListWindows().Single();
-            string snapped = service.Arrange(selected, new ToolArguments { Action = "snap_left" });
+            string snapped = service.Arrange(service.ListWindows().Single(), "fixture", new ToolArguments { Action = "snap_left" });
             Check(snapped != null && snapped.StartsWith("Snapped"), "Native snap reported success: " + snapped);
-            Check(fake.Dispatches.Any(c => c.Contains("window.float")), "Native snap makes the window float before placing it");
-            Check(fake.Dispatches.Any(c => c.Contains("window.move({x=0,y=30")) && fake.Dispatches.Any(c => c.Contains("window.resize({x=960,y=1050")),
+            Check(fake.Dispatches.Any(c => c.Contains("window.float({action=\"enable\"")), "Native snap floats the tiled window before placing it");
+            Check(fake.Dispatches.Any(c => c.Contains("window.move({x=0,y=30,relative=false")) && fake.Dispatches.Any(c => c.Contains("window.resize({x=960,y=1050,relative=false")),
                 "Native snap sends exact logical move and resize dispatch");
             Equal(0, JsonInt(fake.Windows[0]["at"]?[0]), "Native snap left edge");
             Equal(30, JsonInt(fake.Windows[0]["at"]?[1]), "Native snap respects the reserved area");
             Equal(960, JsonInt(fake.Windows[0]["size"]?[0]), "Native snap half width");
             Equal(1050, JsonInt(fake.Windows[0]["size"]?[1]), "Native snap full work height");
-            selected = service.ListWindows().Single();
-            string restored = service.Arrange(selected, new ToolArguments { Action = "restore" });
-            Check(restored != null && restored.StartsWith("Restored"), "Native restore reported success: " + restored);
-            Equal(100, JsonInt(fake.Windows[0]["at"]?[0]), "Native restore left");
-            Equal(200, JsonInt(fake.Windows[0]["at"]?[1]), "Native restore top");
-            Equal(800, JsonInt(fake.Windows[0]["size"]?[0]), "Native restore width");
-            Equal(600, JsonInt(fake.Windows[0]["size"]?[1]), "Native restore height");
-            selected = service.ListWindows().Single();
-            string maximized = service.Arrange(selected, new ToolArguments { Action = "maximize" });
-            Check(maximized != null && maximized.StartsWith("Maximized"), "Native maximize reported success: " + maximized);
-            Check(fake.Dispatches.Any(c => c.Contains("fullscreen_state({internal=1,client=1")), "Native maximize uses exact fullscreen state dispatch");
-            Check(JsonInt(fake.Windows[0]["fullscreen"]) != 0, "Native maximize effect is visible");
-            selected = service.ListWindows().Single();
-            Check(service.Arrange(selected, new ToolArguments { Action = "restore" }).StartsWith("Restored"), "Native restore leaves full screen");
-            Equal(0, JsonInt(fake.Windows[0]["fullscreen"]), "Native restore clears fullscreen state");
-            selected = service.ListWindows().Single();
-            string pin = service.Arrange(selected, new ToolArguments { Action = "pin_on_top" });
-            Check(pin != null && pin.Contains("pin"), "Linux pinning stays unavailable: " + pin);
+            string retiled = service.Arrange(service.ListWindows().Single(), "fixture", new ToolArguments { Action = "restore" });
+            Equal("Put fixture back in your tiling layout.", retiled, "Restore puts a snapped tiled window back in the layout");
+            Check(fake.Dispatches.Last().Contains("window.float({action=\"disable\""), "Restore unfloats through the native dispatcher");
+            Check(!fake.Windows[0]["floating"].GetValue<bool>(), "Restore leaves the window tiled");
+            string maximized = service.Arrange(service.ListWindows().Single(), "fixture", new ToolArguments { Action = "maximize" });
+            Equal("Maximized fixture.", maximized, "Native maximize reported success");
+            Check(fake.Dispatches.Last().Contains("window.fullscreen({mode=\"maximized\""), "Native maximize uses Hyprland's maximized mode");
+            Equal(1, JsonInt(fake.Windows[0]["fullscreen"]), "Native maximize effect is visible");
+            string unmaximized = service.Arrange(service.ListWindows().Single(), "fixture", new ToolArguments { Action = "restore" });
+            Equal("Restored fixture from maximized.", unmaximized, "Native restore leaves maximized mode");
+            Equal(0, JsonInt(fake.Windows[0]["fullscreen"]), "Native restore clears the maximized state");
+            string pin = service.Arrange(service.ListWindows().Single(), "fixture", new ToolArguments { Action = "pin_on_top" });
+            Check(pin != null && pin.StartsWith("Pinned fixture on top"), "Linux pinning floats and pins: " + pin);
+            Check(fake.Windows[0]["pinned"].GetValue<bool>(), "Native pin effect is visible");
             int beforeInvalid = fake.Dispatches.Count;
-            string invalid = service.Arrange(selected, new ToolArguments { Action = "move_to_screen", Screen = "nowhere" });
-            Check(invalid != null && invalid.Contains("screen"), "An unknown screen has an actionable refusal: " + invalid);
-            Equal(beforeInvalid, fake.Dispatches.Count, "An invalid arrange target sends no mutation");
+            string unknown = service.Arrange(service.ListWindows().Single(), "fixture", new ToolArguments { Action = "maximize", Screen = "nowhere" });
+            Equal("I couldn't find that screen.", unknown, "An unknown screen has an actionable refusal");
+            string lonely = service.Arrange(service.ListWindows().Single(), "fixture", new ToolArguments { Action = "move_to_screen" });
+            Check(lonely != null && lonely.Contains("there's only one"), "Moving to another monitor with only one says so: " + lonely);
+            Equal(beforeInvalid, fake.Dispatches.Count, "A refused arrange sends no mutation");
+            Fake floating = new Fake();
+            floating.Windows[0]["floating"] = true;
+            using (HyprlandDesktop floatingService = Service(floating))
+            {
+                string right = floatingService.Arrange(floatingService.ListWindows().Single(), "fixture", new ToolArguments { Action = "snap_right" });
+                Check(right != null && right.StartsWith("Snapped"), "A floating window snaps right: " + right);
+                Equal(960, JsonInt(floating.Windows[0]["at"]?[0]), "Native snap right edge");
+                string back = floatingService.Arrange(floatingService.ListWindows().Single(), "fixture", new ToolArguments { Action = "restore" });
+                Equal("Restored fixture to where it was.", back, "Restore puts a floating window back where it was");
+                Equal(100, JsonInt(floating.Windows[0]["at"]?[0]), "Native restore left");
+                Equal(200, JsonInt(floating.Windows[0]["at"]?[1]), "Native restore top");
+                Equal(800, JsonInt(floating.Windows[0]["size"]?[0]), "Native restore width");
+                Equal(600, JsonInt(floating.Windows[0]["size"]?[1]), "Native restore height");
+            }
             Fake rejected = new Fake { Rejected = true };
             using (HyprlandDesktop rejectedService = Service(rejected))
             {
-                OpenWindow refused = rejectedService.ListWindows().Single();
-                string error = rejectedService.Arrange(refused, new ToolArguments { Action = "move", Position = "center" });
+                string error = rejectedService.Arrange(rejectedService.ListWindows().Single(), "fixture", new ToolArguments { Action = "move", Position = "center" });
                 Check(error != null && error.Contains("rejected"), "A rejected arrange is reported: " + error);
                 Equal(1, rejected.Dispatches.Count, "A rejected arrange is not retried");
             }
             Fake fullscreen = new Fake();
             fullscreen.Windows[0]["fullscreen"] = 2;
             using HyprlandDesktop fullscreenService = Service(fullscreen);
-            OpenWindow alreadyFull = fullscreenService.ListWindows().Single();
-            string leftFull = fullscreenService.Arrange(alreadyFull, new ToolArguments { Action = "restore" });
-            Equal("Took the window out of full screen.", leftFull, "Restore with no remembered bounds leaves full screen");
-            Equal(0, JsonInt(fullscreen.Windows[0]["fullscreen"]), "Restore with no remembered bounds clears fullscreen");
+            string leftFull = fullscreenService.Arrange(fullscreenService.ListWindows().Single(), "fixture", new ToolArguments { Action = "restore" });
+            Equal("Couldn't restore fixture: it's fullscreen. Leave fullscreen first.", leftFull, "A fullscreen window is refused instead of arranged");
+            Equal(0, fullscreen.Dispatches.Count, "A refused fullscreen arrange sends nothing");
         }
 
         private static async Task Revocation()

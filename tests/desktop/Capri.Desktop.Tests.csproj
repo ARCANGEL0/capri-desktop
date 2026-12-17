@@ -15,6 +15,7 @@
     <Compile Include="../../cross/NativeMotionTrace.cs" Link="NativeMotionTrace.cs" />
     <Compile Include="../../cross/LinuxProcess.cs" Link="LinuxProcess.cs" />
     <Compile Include="../../cross/Hyprland*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../cross/MacWindows.Spots.cs" Link="MacWindows.Spots.cs" />
     <Compile Include="../../cross/DesktopEnvelope.cs" Link="DesktopEnvelope.cs" />
     <Compile Include="../../cross/Perches.cs" Link="Perches.cs" />
   </ItemGroup>
