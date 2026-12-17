@@ -5395,13 +5395,10 @@ namespace CapriDesktop
             hanging = false;
             fallTo = null;
             dropAfter = false;
-            CapriDesktop.Gdi.Bitmap self = TravelPicture();
             Play(seat != null ? perchLeave : leave);
             if (!Saved.PngOnly) Sfx.Play(hop ? Cue.Hop : Cue.Leave);
-            outro = then;
+            outro = Saved.PngOnly ? then : GlitchFx(then);
             outroAt = Saved.PngOnly ? Now : clipStart + (clip.Count + 1) / clip.Fps;
-            if (!away && !quitting && LeaveAs(self, true)) outroAt = clipStart + Ribbons.Gather;
-            else if (!Saved.PngOnly) outro = GlitchFx(then);
         }
 
         private void Halt()
