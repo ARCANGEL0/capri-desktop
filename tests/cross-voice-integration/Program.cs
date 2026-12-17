@@ -91,9 +91,9 @@ internal static class Program
         object[] fallback = With("unsupported-voice");
         Check("unknown persisted provider resolves to checked ElevenLabs", Equals(Prop(Prop(pet, "Speaker"), "Name"), "ElevenLabs") && Header(fallback[0]) == "Provider: ElevenLabs" && Equals(Prop(Items(fallback[0]).Single(x => Equals(Prop(x, "IsChecked"), true)), "Header"), "ElevenLabs"));
         if (old) return;
-        string[] expected = ["ElevenLabs", "Fish Audio (cloud)", "OpenAI (cloud)", "Local server (OpenAI speech API)", "Retained local voice", "Off"];
+        string[] expected = ["ElevenLabs", "Fish Audio (cloud)", "OpenAI (cloud)", "OpenRouter (cloud, free models)", "Local server (OpenAI speech API)", "Retained local voice", "Off"];
         string[] names = Items(fallback[0]).Select(Header).ToArray();
-        Check("picker contains exactly six radio rows in order", names.SequenceEqual(expected) && Items(fallback[0]).All(x => Prop(x, "ToggleType").ToString() == "Radio"), string.Join(" | ", names));
+        Check("picker contains exactly seven radio rows in order", names.SequenceEqual(expected) && Items(fallback[0]).All(x => Prop(x, "ToggleType").ToString() == "Radio"), string.Join(" | ", names));
         bool Row(object[] rows, string label, bool enabled) => rows.Any(r => Header(r) == label && Equals(Prop(r, "IsEnabled"), enabled));
         object[] fish = With("fish");
         Check("Fish rows before key", Row(fish, "Add Fish Audio key...", true) && Row(fish, "Voice: Fish Audio's default...", true) && Row(fish, "Model: s2.1-pro-free", false) && Row(fish, "Test voice", false) && Equals(Prop(Prop(pet, "Speaker"), "Name"), "Fish Audio"));

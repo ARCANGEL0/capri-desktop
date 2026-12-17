@@ -30,6 +30,7 @@ namespace Avalonia.Controls {
 }
 namespace CapriDesktop {
  public class Bubble: Avalonia.Controls.Window { }
+ public class BubbleChat: Avalonia.Controls.Window { }
  public class Output { public string Name="DP-1"; public int Workspace=1; public Avalonia.Size Logical=new(1920,1080); }
  public class Snapshot { public bool Locked; public string LayoutId="layout"; public Output[] Outputs={new()}; }
  public class HyprlandDisplayMap { public Output Output; public HyprlandDisplayMap(Output o,Avalonia.PixelRect b){Output=o;} public Avalonia.Point ToLogical(Avalonia.PixelPoint p)=>new(p.X,p.Y); }
