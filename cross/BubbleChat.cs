@@ -193,7 +193,8 @@ namespace CapriDesktop
             string full = speaker + reply;
             goal = speaker.Length + (Sheet.Thinking ? 0 : Math.Clamp(Sheet.Revealed, 0, reply.Length));
             int columns = Math.Max(8, (int)Math.Floor((PageWidth - PadSide * 2) / Look.CharWidth(TextSize)));
-            string heard = "> you: " + (Sheet.Heard ?? "").Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
+            string said = (Sheet.Heard ?? "").Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ').Trim();
+            string heard = OwnLine(said) ? "// " + said.Trim('(', ')') : "> you: " + said;
             var rows = new List<string>();
             foreach (var (start, length) in Wrap(heard, columns)) rows.Add(heard.Substring(start, length));
             if (full != text)
@@ -311,6 +312,8 @@ namespace CapriDesktop
             run.Clear();
         }
 
+        private static bool OwnLine(string said) => said.Length == 0 || said[0] == '(' && said[said.Length - 1] == ')' || said == "startup" || said == "pets you";
+
         private static int Mix(int value)
         {
             unchecked
@@ -374,7 +377,7 @@ namespace CapriDesktop
         private static Color SheetFill(double frame)
         {
             double alpha = NativeEditorArt.Glassy(frame), t = Math.Clamp((1 - alpha) / (1 - NativeEditorArt.GlassAlpha), 0, 1);
-            return Color.FromArgb((byte)(alpha * 0.42 * 255), (byte)(Pink.R + t * (Dark.R - Pink.R)), (byte)(Pink.G + t * (Dark.G - Pink.G)), (byte)(Pink.B + t * (Dark.B - Pink.B)));
+            return Color.FromArgb((byte)(alpha * 0.7 * 255), (byte)(Pink.R + t * (Dark.R - Pink.R)), (byte)(Pink.G + t * (Dark.G - Pink.G)), (byte)(Pink.B + t * (Dark.B - Pink.B)));
         }
 
         private sealed class PageArt : Control
