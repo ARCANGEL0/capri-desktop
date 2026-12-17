@@ -40,7 +40,15 @@ namespace CapriDesktop
         private Task worker = Task.CompletedTask;
         private long xid;
         private string title;
-        private readonly string process = LinuxProcess.Identity(Environment.ProcessId);
+        private readonly string process = Running();
+
+        private static string Running()
+        {
+            string identity = LinuxProcess.Identity(Environment.ProcessId);
+            int at = -1;
+            for (int field = 0; field < 6; field++) { at = identity.IndexOf(':', at + 1); if (at < 0) return identity; }
+            return identity.Substring(0, at);
+        }
         // Set by the niri bridge while it runs. The surface test build leaves that bridge out.
         internal static Action<Window> NiriRegister;
         internal static Func<Window, PixelPoint, bool> NiriMove;
@@ -211,7 +219,7 @@ namespace CapriDesktop
                     {
                         // PID reuse cannot occur inside this process. Validate its executable
                         // when binding/remapping, not with /proc I/O for every drag position.
-                        if (LinuxProcess.Identity(Environment.ProcessId) != process) throw new InvalidOperationException("Native process identity changed.");
+                        if (Running() != process) throw new InvalidOperationException("Native process identity changed.");
                         if (role == NativeSurfaceRole.Passive) await NativePassive.EnsureRule(cancellation).ConfigureAwait(false);
                         using JsonDocument clients = JsonDocument.Parse(await desktop.QueryAsync("j/clients", cancellation).ConfigureAwait(false));
                         address = null;
