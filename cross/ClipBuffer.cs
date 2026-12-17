@@ -183,9 +183,11 @@ namespace CapriDesktop
             Directory.CreateDirectory(pieces);
             string line = Command(chosen, kind, Sound(), kind == "wf-recorder" ? Output() : null);
             ProcessStartInfo start = new ProcessStartInfo(Find("setsid") ?? "/bin/sh") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
-            if (start.FileName != "/bin/sh") start.ArgumentList.Add("/bin/sh");
+            bool own = start.FileName != "/bin/sh";
+            if (own) start.ArgumentList.Add("/bin/sh");
             start.ArgumentList.Add("-c");
-            start.ArgumentList.Add("exec 0</dev/null; " + line);
+            string watch = own ? "(while kill -0 " + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + " 2>/dev/null; do sleep 2; done; kill -KILL 0) & " : "";
+            start.ArgumentList.Add("exec 0</dev/null; " + watch + line);
             Process opened = Process.Start(start);
             if (opened == null) { lock (gate) problem = "Couldn't start the clip recorder."; return; }
             opened.OutputDataReceived += delegate { };
