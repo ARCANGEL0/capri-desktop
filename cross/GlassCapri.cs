@@ -201,8 +201,24 @@ namespace CapriDesktop
             }
         }
 
-        private static GlassImage callArt;
-        private static bool callArtTried;
+        private static GlassImage callArt, cardArt;
+        private static bool callArtTried, cardArtTried;
+
+        private static GlassImage CardArt
+        {
+            get
+            {
+                if (cardArtTried) return cardArt;
+                cardArtTried = true;
+                try
+                {
+                    using (System.IO.Stream stream = typeof(GlassCapri).Assembly.GetManifestResourceStream("Capri.Holocall.Live.base.png"))
+                        if (stream != null) cardArt = new GlassImage(new GlassBitmap(stream));
+                }
+                catch (Exception) { cardArt = null; }
+                return cardArt;
+            }
+        }
 
         private static GlassImage CallArt
         {
@@ -244,13 +260,14 @@ namespace CapriDesktop
             if (punch != 1) g.ScaleAt(punch, punch, w / 2, h / 2);
             if (card) g.PushClip(cardClip); else g.PushClip(all);
             g.Fill(all, Color.FromArgb(10, 10, 16));
-            GlassImage art = card ? null : CallArt;
+            GlassImage art = card ? CardArt : CallArt;
             if (art != null)
             {
                 g.Save();
                 if (breath != 0) g.ScaleAt(1, 1 + breath, w / 2, h);
-                float side = Math.Min(art.Width, art.Height), tall = side * h / w;
-                g.Image(art, all, new RectangleF((art.Width - side) / 2, Math.Max(0, Math.Min(art.Height - tall, art.Height * .27f)), side, tall), 1);
+                float cropW = Math.Min(art.Width, art.Height * w / h), cropH = cropW * h / w;
+                float top = card ? (art.Height - cropH) / 2 : Math.Max(0, Math.Min(art.Height - cropH, art.Height * .27f));
+                g.Image(art, all, new RectangleF((art.Width - cropW) / 2, top, cropW, cropH), 1);
                 g.Restore();
             }
             else if (plate != null)

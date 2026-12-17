@@ -462,7 +462,13 @@ namespace CapriDesktop
             DrawChips(ui, now);
             DrawGrid(ui, g, shown, now);
             DrawStrip(ui, g, current, now);
-            DrawKofi(ui, g, now);
+            if (!Window.Capri.Saved.KofiSeen)
+            {
+                Window.Capri.Saved.KofiSeen = true;
+                kofiThisRun = true;
+                Window.Capri.Save();
+            }
+            if (kofiThisRun) DrawKofi(ui, g, now);
             DrawFooter(ui, g, now);
         }
 
@@ -649,7 +655,7 @@ namespace CapriDesktop
             float tileStep = scroll ? 109.5f : 112f;
             if (scroll)
             {
-                ui.BeginScroll("home.scroll", new RectangleF(-6, 260.4f, 444, 246f), rows * 102 - 10 + 12);
+                ui.BeginScroll("home.scroll", new RectangleF(-6, 260.4f, 444, 246f + KofiDrop), rows * 102 - 10 + 12);
                 if (wantScroll >= 0) { ui.ScrollTo("home.scroll", wantScroll); wantScroll = -1; }
             }
             float top = scroll ? 6 : 266.4f;
@@ -680,6 +686,9 @@ namespace CapriDesktop
         private void DrawStrip(GlassUi ui, GlassCanvas g, GlassTool tool, double now)
         {
             ui.BeginRise(In, 4, dir, GlassMoves.RiseX);
+            float drop = KofiDrop;
+            g.Save();
+            g.Translate(0, drop);
             RectangleF strip = new RectangleF(0, 514.4f, 438, 71.2f);
             GlassPath shape = GlassPath.CutTopLeft(strip, 10);
             g.Fill(shape, stripBed, strip);
@@ -707,7 +716,8 @@ namespace CapriDesktop
                 g.Pop();
             }
             else Info(g, tool, hue);
-            if (ui.Button("home.open", new RectangleF(337, 533, 91, 34), "OPEN", GlassButton.CtaSmall, "F", true)) Open(tool);
+            g.Restore();
+            if (ui.Button("home.open", new RectangleF(337, 533 + drop, 91, 34), "OPEN", GlassButton.CtaSmall, "F", true)) Open(tool);
             ui.EndRise();
         }
 
@@ -718,6 +728,10 @@ namespace CapriDesktop
             g.Text("TOOL · " + Cats[tool.Cat], typeFont, hue, new RectangleF(66 + nw + 8, 529.4f, 120, 11), GlassAlign.Left, 1, false);
             g.Text(tool.Caption, capFont, ink, new RectangleF(66, 546.4f, 259, 31.2f), GlassAlign.Left, 2, true);
         }
+
+        private static bool kofiThisRun;
+
+        private static float KofiDrop { get { return kofiThisRun ? 0 : 51.2f; } }
 
         private void DrawKofi(GlassUi ui, GlassCanvas g, double now)
         {

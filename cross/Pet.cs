@@ -24,6 +24,7 @@ namespace CapriDesktop
     internal sealed partial class Settings
     {
         [DataMember] internal int X;
+        [DataMember] internal bool KofiSeen;
         [DataMember] internal int Y;
         [DataMember] internal bool Placed;
         [DataMember] internal double Size = 240;

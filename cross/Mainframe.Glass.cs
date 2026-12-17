@@ -648,6 +648,10 @@ namespace CapriDesktop
             made.Add(gifs);
             if (face != null)
             {
+                GlassRow possess = new GlassRow { Id = GlassId("possess_windows"), Label = "Possess my windows", Kind = "pick", Hint = "On, she now and then jumps into one of your windows with red lightning and takes it over for a moment. Needs Hyprland." };
+                GlassSwitchLogic(possess, delegate { return pet.Saved.PossessWindows; }, delegate { return true; }, delegate { pet.SetPossess(!pet.Saved.PossessWindows); });
+                int after = face.Rows.FindIndex(delegate(GlassRow row) { return row.Label == "Use AI for interactivity"; });
+                face.Rows.Insert(after < 0 ? face.Rows.Count : after + 1, possess);
                 GlassAct(face, "x_hide", "Show or hide her", "act", showHide, GlassMain(showHide));
                 foreach (string text in new[] { "Bring here", "Talk to her", "Quit Capri" })
                 {
@@ -664,6 +668,10 @@ namespace CapriDesktop
             NeonButton help = GlassKeyed(0, "Help");
             if (help != null) GlassAct(habits, "x_help", "Help", "act", help, GlassMain(help), null, "Open");
             GlassAct(habits, "x_support", "Support Capri", "act", support, GlassMain(support), null, "Open");
+            GlassRow cyberarch = new GlassRow { Id = GlassId("x_support_cyberarch"), Label = "Support CyberArch <3", Kind = "act", Hint = "Opens CyberArch's Ko-fi in your browser." };
+            cyberarch.Button = delegate { return "Open"; };
+            cyberarch.Press = delegate { if (Program.Smoke == null) Pet.Browse("https://ko-fi.com/henryarcangelo"); };
+            habits.Rows.Add(cyberarch);
         }
 
         internal static void BandChecks(Pet pet, List<string> checks)
