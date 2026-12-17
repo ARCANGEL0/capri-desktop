@@ -14,8 +14,22 @@ namespace CapriDesktop
 
         private void SetUpQuick()
         {
-            GlassSettings.QuickRows = delegate { return GlassQuick.Rows(this); };
+            GlassSettings.QuickRows = delegate { return ShellQuickRows(GlassQuick.Rows(this)); };
             if (Program.Smoke == null) GlassQuick.Start(this);
+        }
+
+        private static List<GlassRow> ShellQuickRows(List<GlassRow> rows)
+        {
+            if (!Plugins.IsOn("cybershell")) return rows;
+            GlassRow open = rows.Find(row => row.Id == "quick_key");
+            if (open == null) return rows;
+            open.Hint = "Open CYBERSHELL SETTINGS (Super+Shift+Return) and change the keybind for quickhacks.";
+            open.Value = delegate { return "CYBERSHELL SETTINGS"; };
+            open.Dimmed = delegate { return true; };
+            open.OptionEnabled = delegate { return false; };
+            open.Pick = delegate { };
+            open.Step = delegate { };
+            return rows;
         }
 
         internal ExplorePage QuickFront() { return FrontPage(); }

@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using Avalonia.Threading;
 
@@ -19,7 +20,8 @@ namespace CapriDesktop
 
         private void StartCompanion()
         {
-            if (!OperatingSystem.IsLinux() || !Program.Companion || companion != null) return;
+            if (!OperatingSystem.IsLinux() || companion != null) return;
+            if (!Program.Companion && (Program.Smoke != null || !CyberArchHere())) return;
             try
             {
                 CompanionBridge opened = new CompanionBridge(folder);
@@ -39,6 +41,13 @@ namespace CapriDesktop
                 companion = null;
                 Brain.Log("companion", -1, "Her Omarchy bridge didn't start: " + error.Message);
             }
+        }
+
+        internal static bool CyberArchHere()
+        {
+            string config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+            if (string.IsNullOrEmpty(config)) config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
+            return File.Exists(Path.Combine(config, "hypr", "themes", "cyberpunk", "core.ts"));
         }
 
         private void StopCompanion()
@@ -119,7 +128,7 @@ namespace CapriDesktop
             if (kind == "show")
             {
                 string target = HuskJson.Text(request, "target");
-                if (target != "mainframe" && target != "pet" && target != "glass" && target != "glass-shot" && !target.StartsWith("glass:", StringComparison.Ordinal)) return HuskJson.Map("ok", false, "error", "bad_target");
+                if (target != "mainframe" && target != "mainframe-toggle" && target != "pet" && target != "glass" && target != "glass-shot" && !target.StartsWith("glass:", StringComparison.Ordinal)) return HuskJson.Map("ok", false, "error", "bad_target");
                 Dispatcher.UIThread.Post(delegate { ShowCompanion(target); });
                 return HuskJson.Map("ok", true);
             }
@@ -207,6 +216,11 @@ namespace CapriDesktop
         {
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(delegate { ShowCompanion(target); }); return; }
             if (target == "mainframe") OpenGlassFirst();
+            else if (target == "mainframe-toggle")
+            {
+                if (glassScene != null && glassWindow != null && glassWindow.IsVisible && glassWindow.WindowState != Avalonia.Controls.WindowState.Minimized && !glassScene.Closing) glassScene.Dismiss();
+                else OpenGlassFirst();
+            }
             else if (target == "glass") OpenGlass("points");
             else if (target.StartsWith("glass:", StringComparison.Ordinal)) GlassPage(target.Substring(6));
             else if (target == "glass-shot") GlassShot();
