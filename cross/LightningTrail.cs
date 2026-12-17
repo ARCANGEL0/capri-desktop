@@ -45,7 +45,7 @@ namespace CapriDesktop
                 double offset = i == 0 || i == 8 ? 0 : (random.NextDouble() * 2 - 1) * Math.Min(60 / this.scale, length * 0.08);
                 points.Add(new Point(a.X + dx * t + nx / length * offset, a.Y + dy * t + ny / length * offset));
             }
-            Look.Overlay(this, "Capri lightning");
+            Look.Overlay(this, "Capri lightning", false);
             Background = Brushes.Transparent;
             Focusable = false;
             IsHitTestVisible = false;
@@ -54,7 +54,7 @@ namespace CapriDesktop
             Position = room.Position;
             Content = new Paint(this);
             frames.Tick += delegate { Program.Guard(Step); };
-            Opened += delegate { Position = room.Position; frames.Start(); };
+            Opened += delegate { Position = room.Position; HerCursor.ClicksThrough(this); frames.Start(); };
             Closed += delegate { Finish(); };
         }
 

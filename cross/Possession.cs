@@ -40,7 +40,7 @@ namespace CapriDesktop
             this.entry = entry;
             this.pointer = pointer;
             this.done = done;
-            Look.Overlay(this, "Capri possession");
+            Look.Overlay(this, "Capri possession", false);
             Background = Brushes.Transparent;
             Focusable = false;
             IsHitTestVisible = false;
@@ -49,7 +49,7 @@ namespace CapriDesktop
             Position = room.Position;
             Content = new Paint(this);
             frames.Tick += delegate { Program.Guard(Step); };
-            Opened += delegate { Position = room.Position; frames.Start(); };
+            Opened += delegate { Position = room.Position; HerCursor.ClicksThrough(this); frames.Start(); };
             Closed += delegate { Finish(); };
         }
 

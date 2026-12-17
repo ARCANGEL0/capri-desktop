@@ -834,7 +834,7 @@ namespace CapriDesktop
         private MenuItem interactiveItem;
         private Possession possession;
         private LightningTrail lightning;
-        private double nextPossessAt = -1;
+        private double nextPossessAt = -1, possessWanted = -1;
         private long possessWindow;
         private double possessEntry;
         private MenuItem caughtUpItem;
@@ -2199,7 +2199,7 @@ namespace CapriDesktop
             int rightmost = area.Right - (int)Math.Ceiling(body.Size * (PerchFar - SitAcross) * DesktopScaling);
             x = Math.Max(area.X + (int)Math.Ceiling(body.Size * (SitAcross - PerchNear) * DesktopScaling), Math.Min(x, rightmost));
             seat = ledge;
-            nextPossessAt = Now + (10 + random.NextDouble() * 14) * MotionPace();
+            nextPossessAt = Now < possessWanted ? Now + 0.8 : Now + (10 + random.NextDouble() * 14) * EffectPace();
             Move(Seated(x, ledge.Y));
             Play(perchGlitch);
             Save();
@@ -2254,11 +2254,17 @@ namespace CapriDesktop
         private void CheckPossess(double now)
         {
             if (possession != null || lightning != null || !Saved.PossessWindows || !(Desk is HyprlandDesk)) return;
-            double pace = MotionPace();
+            double pace = EffectPace();
             if (nextPossessAt < 0) { nextPossessAt = now + (12 + random.NextDouble() * 18) * pace; return; }
             if (now < nextPossessAt) return;
+            bool wanted = now < possessWanted;
+            if (!Drowsy || seat == null || seat.Window == 0 || seat.Floor)
+            {
+                if (!wanted) nextPossessAt = now + (16 + random.NextDouble() * 20) * pace;
+                return;
+            }
+            possessWanted = -1;
             nextPossessAt = now + (16 + random.NextDouble() * 20) * pace;
-            if (!Drowsy || seat == null || seat.Window == 0 || seat.Floor) return;
             Spot spot = Find(seat.Window);
             if (spot == null || !spot.Seat) return;
             List<Spot> spots = Windows();

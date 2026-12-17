@@ -130,7 +130,7 @@ namespace CapriDesktop
             Ledge ledge = new Ledge { Window = spot.Window, Bounds = bounds, Left = bounds.X, Right = bounds.Right, Y = bounds.Y };
             int x = bounds.X + bounds.Width / 2;
             if (Perches.Covered(Windows(), ledge, x)) return false;
-            nextPossessAt = Now - 1;
+            possessWanted = Now + 20;
             GlitchOut(delegate { Hop(ledge, x); }, true);
             return true;
         }
