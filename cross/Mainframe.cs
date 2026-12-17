@@ -676,12 +676,12 @@ namespace CapriDesktop
                 });
                 ears.Options(SttChoices()); ears.Height = 22; ears.Ellipsis = true;
                 Key("Open ears folder", 28, 459, 328, 22, pet.OpenEars);
-                sttApiKey = Entry("STT API key", "Paste your cloud STT API key", 184, 489, 172, 22, () => { if (!syncing) { pet.Saved.SttApiKey = sttApiKey.Box.Text; pet.Save(); } }, true);
-                sttModel = Entry("STT model", "Optional; leaves default", 184, 522, 172, 22, () => { if (!syncing) { pet.Saved.SttModel = sttModel.Box.Text; pet.Save(); } });
-                sttLanguage = Entry("STT language", "en = English, empty = detect", 184, 555, 172, 22, () => { if (!syncing) { pet.Saved.SttLanguage = sttLanguage.Box.Text; pet.Save(); } });
-                sttApiKey.Box.LostFocus += (_, _) => { if (!syncing) { pet.Saved.SttApiKey = sttApiKey.Box.Text; pet.Save(); } };
-                sttModel.Box.LostFocus += (_, _) => { if (!syncing) { pet.Saved.SttModel = sttModel.Box.Text; pet.Save(); } };
-                sttLanguage.Box.LostFocus += (_, _) => { if (!syncing) { pet.Saved.SttLanguage = sttLanguage.Box.Text; pet.Save(); } };
+                sttApiKey = Entry("STT API key", "Paste your cloud STT API key", 184, 489, 172, 22, () => { pet.Saved.SttApiKey = sttApiKey.Box.Text; pet.Save(); }, true);
+                sttModel = Entry("STT model", "Optional; leaves default", 184, 522, 172, 22, () => { pet.Saved.SttModel = sttModel.Box.Text; pet.Save(); });
+                sttLanguage = Entry("STT language", "en = English, empty = detect", 184, 555, 172, 22, () => { pet.Saved.SttLanguage = sttLanguage.Box.Text; pet.Save(); });
+                sttApiKey.Box.LostFocus += (_, _) => { pet.Saved.SttApiKey = sttApiKey.Box.Text; pet.Save(); };
+                sttModel.Box.LostFocus += (_, _) => { pet.Saved.SttModel = sttModel.Box.Text; pet.Save(); };
+                sttLanguage.Box.LostFocus += (_, _) => { pet.Saved.SttLanguage = sttLanguage.Box.Text; pet.Save(); };
                 Named("API key", 0, 486);
                 Named("Model", 0, 519);
                 Named("Language", 0, 552);
@@ -1041,6 +1041,7 @@ namespace CapriDesktop
                 voiceKey.Cue = pet.MainframeVoiceKey == null ? "ElevenLabs key" : "Key saved, ends " + Voice.Tail(pet.MainframeVoiceKey);
                 voiceConnect.Text = pet.MainframeVoiceKey == null || !string.IsNullOrWhiteSpace(voiceKey.Box.Text) ? "Connect" : "Forget";
                 cloudKey.Cue = pet.MainframeCloudKey == null ? Pet.CloudVoiceNames[pet.MainframeCloudVoice] + " key" : "Key saved, ends " + Voice.Tail(pet.MainframeCloudKey);
+                if (sttApiKey != null) sttApiKey.Cue = string.IsNullOrWhiteSpace(pet.Saved.SttApiKey) ? "Paste your cloud STT API key" : "Key saved, ends " + Voice.Tail(pet.Saved.SttApiKey);
                 cloudConnect.Text = pet.MainframeCloudKey == null || !string.IsNullOrWhiteSpace(cloudKey.Box.Text) ? "Connect" : "Forget";
                 cloudVoiceName.Cue = pet.MainframeCloudVoiceCue;
                 cloudVoiceName.Chevron = pet.MainframeCloudVoice == 3;

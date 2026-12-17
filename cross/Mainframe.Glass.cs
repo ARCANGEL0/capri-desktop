@@ -307,10 +307,11 @@ namespace CapriDesktop
             row.Submit = delegate(string text)
             {
                 if (row.Dimmed()) return;
-                entry.Box.Text = text ?? "";
+                if (text != null) entry.Box.Text = text;
                 if (key != null) key.Press();
-                else GlassEnter(entry);
+                GlassEnter(entry);
             };
+            row.Press = delegate { GlassEnter(entry); };
             return row;
         }
 
