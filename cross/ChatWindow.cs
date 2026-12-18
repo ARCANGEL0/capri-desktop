@@ -38,7 +38,7 @@ namespace CapriDesktop
         private readonly List<Line> lines = new List<Line>();
         private ComposerInput session;
         private double scroll;
-        private bool waiting, seen, stick = true;
+        private bool waiting, seen, heard, stick = true;
 
         internal bool Waiting => waiting;
         internal int Count => lines.Count;
@@ -144,7 +144,7 @@ namespace CapriDesktop
             lines.Add(new Line { Mine = true, Text = text });
             lines.Add(new Line { Pending = true });
             waiting = true;
-            seen = false;
+            seen = heard = false;
             stick = true;
             pet.Talk.ChatTurn();
             pet.Hear(text);
@@ -165,8 +165,12 @@ namespace CapriDesktop
                 Talk talk = pet.Talk;
                 if (talk.Thinks || talk.Reply != null) seen = true;
                 Line last = lines.Count > 0 ? lines[lines.Count - 1] : null;
-                if (last != null && last.Pending && talk.Reply != null) last.Text = string.Join(" ", (talk.Shown ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
-                if (seen && (talk.Done || !talk.Thinks && talk.Reply == null)) Finish();
+                if (last != null && last.Pending && seen && talk.Reply != null)
+                {
+                    last.Text = string.Join(" ", (talk.Shown ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+                    if (last.Text.Length > 0) heard = true;
+                }
+                if (heard && (talk.Done || !talk.Thinks && talk.Reply == null)) Finish();
             }
             if (IsVisible) art.InvalidateVisual();
         }

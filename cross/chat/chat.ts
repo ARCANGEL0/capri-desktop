@@ -362,14 +362,14 @@ const send = async () => {
         const ok = await post({ kind: "hear", text, chat: true })
         if (!ok?.ok) throw new Error("refused")
     } catch { finish(); return }
-    let seen = false
+    let seen = false, heard = false
     const started = Date.now()
     poll = interval(250, () => {
         post({ kind: "reply" }).then((r) => {
             const said = String(r?.text ?? "")
             if (r?.thinking) seen = true
-            if (said && (seen || said !== before)) { seen = true; const last = lines[lines.length - 1]; if (last?.pending) last.text = said.replace(/\s+/g, " ") }
-            if (seen && (r?.done || !r?.thinking && !said)) finish()
+            if (said && (seen || said !== before)) { seen = heard = true; const last = lines[lines.length - 1]; if (last?.pending) last.text = said.replace(/\s+/g, " ") }
+            if (heard && (r?.done || !r?.thinking && !said)) finish()
             else if (Date.now() - started > 120000) finish()
             kick()
         }).catch(() => { if (Date.now() - started > 15000) finish() })
