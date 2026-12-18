@@ -21,6 +21,7 @@
     <None Include="../docs/provenance/SkiaSharp/LICENSE.md" Link="licenses/native-font-bootstrap-SkiaSharp-MIT.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="native/capri-input" Condition="Exists('native/capri-input')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="bridge/**/*.py;bridge/**/*.json;bridge/**/*.md;bridge/**/*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="chat/*.ts;chat/*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.22" />
@@ -164,6 +165,7 @@
     <EmbeddedResource Include="../assets/icon-tray.png" LogicalName="Capri.Icon.png" />
     <EmbeddedResource Include="../assets/words/*.txt" LogicalName="Capri.Words.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/cursor.png" LogicalName="Capri.Cursor.png" />
+    <EmbeddedResource Include="chat/file_capri.png" LogicalName="Capri.Chat.file_capri.png" />
     <EmbeddedResource Include="../assets/startup/*.png" LogicalName="Capri.Startup.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/holocall/live/*.png" LogicalName="Capri.Holocall.Live.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/holocall/calls-card.jpg" LogicalName="Capri.Holocall.calls-card.jpg" />

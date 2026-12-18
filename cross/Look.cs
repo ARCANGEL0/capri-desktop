@@ -320,7 +320,7 @@ namespace CapriDesktop
             window.CanResize = false;
             window.ShowActivated = false;
             window.WindowStartupLocation = WindowStartupLocation.Manual;
-            NativeSurface.Register(window, window is Typer ? NativeSurfaceRole.Composer : NativeSurfaceRole.Passive,
+            NativeSurface.Register(window, window is Typer || window is ChatWindow ? NativeSurfaceRole.Composer : NativeSurfaceRole.Passive,
                 acceptsInput: acceptsInput && window is not HerCursor && window is not ControlGlow);
         }
 

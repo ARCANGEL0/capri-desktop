@@ -18,10 +18,12 @@ namespace CapriDesktop
         private static readonly string[] GuardNames = { "fullscreen", "recording", "call" };
         private static readonly string[] AmbientNames = { "idle", "returned", "game_started", "game_ended", "late_night", "battery_low" };
 
-        private void StartCompanion()
+        internal bool CompanionUp { get { return companion != null; } }
+
+        internal void StartCompanion(bool wanted = false)
         {
             if (!OperatingSystem.IsLinux() || companion != null) return;
-            if (!Program.Companion && (Program.Smoke != null || !CyberArchHere())) return;
+            if (!Program.Companion && !wanted && (Program.Smoke != null || !CyberArchHere())) return;
             try
             {
                 CompanionBridge opened = new CompanionBridge(folder);
@@ -78,7 +80,13 @@ namespace CapriDesktop
             {
                 string text = HuskJson.Text(request, "text").Trim();
                 if (text.Length == 0 || text.Length > 4000) return HuskJson.Map("ok", false, "error", "bad_text");
-                Dispatcher.UIThread.Post(delegate { if (Program.Smoke == null) StartConversation(); Hear(text, true); });
+                bool chat = HuskJson.Get(request, "chat") is bool asked && asked;
+                Dispatcher.UIThread.Post(delegate
+                {
+                    if (chat) { Talk.ChatTurn(); Hear(text); return; }
+                    if (Program.Smoke == null) StartConversation();
+                    Hear(text, true);
+                });
                 return HuskJson.Map("ok", true);
             }
             if (kind == "reply")

@@ -911,9 +911,17 @@ namespace CapriDesktop
                 secretTo = null;
                 keyTo(text);
             };
-            Pill.Typing += delegate { if (Typer.IsVisible) Typer.Hide(); else Open(); };
+            Pill.Typing += delegate { if (Typer.IsVisible) Typer.Hide(); else ChatLauncher.Toggle(pet); };
             Pill.Voice += pet.VoiceTurn;
             Bubble.Dismissed += delegate { pet.StopListening(); if (leaving < 0) leaving = pet.Now; };
+        }
+
+        internal bool Hidden;
+
+        internal void ChatTurn()
+        {
+            Hidden = true;
+            Bubble.Hide();
         }
 
         internal string Reply { get { return reply; } }
@@ -957,6 +965,7 @@ namespace CapriDesktop
 
         internal void Open()
         {
+            Hidden = false;
             if (pet.StopListening()) Dismiss(false);
             pet.Typed();
             asked = null;
@@ -1040,6 +1049,7 @@ namespace CapriDesktop
 
         internal void Dismiss(bool typing = true)
         {
+            Hidden = false;
             DropGif();
             pet.StopListening();
             reply = null;
@@ -1052,6 +1062,7 @@ namespace CapriDesktop
         // While she's hidden her bubble and pill stay down too, even one that was still up when her window went.
         internal void Gone()
         {
+            Hidden = false;
             DropGif();
             pet.StopListening();
             reply = null;
@@ -1089,11 +1100,12 @@ namespace CapriDesktop
             if (opened >= 0 && now - opened < 0.2) glitch = 1 - (now - opened) / 0.2;
             if (leaving >= 0)
             {
-                if (now - leaving > 0.25) { reply = null; thinking = false; leaving = -1; DropGif(); Bubble.Hide(); return; }
+                if (now - leaving > 0.25) { reply = null; thinking = false; leaving = -1; Hidden = false; DropGif(); Bubble.Hide(); return; }
                 glitch = Math.Min(1, (now - leaving) / 0.25 + 0.3);
             }
             sheet.Glitch = glitch;
             sheet.CursorOn = thinking ? (int)(now * 2.5) % 2 == 0 : replyDone < 0 || (int)(now * 2) % 2 == 0;
+            if (Hidden) { if (Bubble.IsVisible) Bubble.Hide(); return; }
             if (pet.InHoloCall) { if (!Bubble.Beside(pet.HoloCallBox, pet.Area, pet.DesktopScaling) && Bubble.IsVisible) Bubble.Hide(); return; }
             Bubble.Place(pet.Head, pet.FeetPoint, pet.Area, pet.DesktopScaling);
             if (Typer.IsVisible) Typer.Follow(Bubble.PanelOnScreen, pet.Area, pet.DesktopScaling);

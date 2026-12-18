@@ -1451,8 +1451,8 @@ namespace CapriDesktop
                 finally { Hands.OnMac = cloneMac; }
                 MiniChecks();
                 pet.Think = delegate(string words) { return words == "hey" ? "Just vibing, choom." : "wrong words"; };
-                pet.Talk.Pill.Press(1);
-                if (!pet.Talk.Typing) throw new Exception("The pencil didn't open the typing box.");
+                pet.Talk.Open();
+                if (!pet.Talk.Typing) throw new Exception("Her typing box didn't open.");
                 pet.Talk.Submit("hey");
                 return true;
             }
@@ -3288,6 +3288,7 @@ namespace CapriDesktop
             PulseMix.Checks(checks);
             GlassCapri.ArtChecks(checks);
             Mainframe.BandChecks(pet, checks);
+            ChatWindow.Checks(pet, checks);
             pet.GlassHomeChecks(checks);
             pet.PlaylistRouteChecks(checks);
             pet.RulesChecks(checks);
