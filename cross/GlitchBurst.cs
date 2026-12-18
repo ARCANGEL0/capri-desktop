@@ -17,6 +17,7 @@ namespace CapriDesktop
         private const int InLife = 640;
         private const int RevealAt = 240;
         private const int Strips = 18;
+        private const int Bolts = 7;
 
         private readonly PixelRect room;
         private readonly double scale;
@@ -341,45 +342,32 @@ namespace CapriDesktop
 
         private void Shards(DrawingContext context, long age)
         {
+            int n = 0;
             foreach (Shard shard in shards)
             {
+                if (n++ >= Bolts) break;
                 double t = age - 300 - shard.delay;
                 if (t < 0) continue;
                 double burst = Fling(t / 320.0);
                 Point at = new Point(shard.from.X + (shard.to.X - shard.from.X) * burst, shard.from.Y + (shard.to.Y - shard.from.Y) * burst);
-                double pull = Ease((t - 300) / 260.0);
-                if (pull > 0)
-                {
-                    Point home = new Point(Middle, shard.to.Y * 0.55 + (box.Y + box.Height * 0.5) * 0.45);
-                    at = new Point(at.X + (home.X - at.X) * pull, at.Y + (home.Y - at.Y) * pull);
-                }
-                double alpha = t < 40 ? t / 40.0 : 1 - Clamp((pull - 0.6) / 0.4, 0, 1);
-                double size = shard.size * (1 - 0.65 * pull);
-                Piece(context, at, size, shard.angle + shard.spin * t / 1000.0, shard.colour, alpha);
+                double alpha = (t < 40 ? t / 40.0 : 1 - Clamp((t - 280) / 240.0, 0, 1)) * (0.7 + 0.3 * Hash((int)(age / 40), seed + n));
+                RedSpark.Bolt(context, shard.from, at, Math.Max(1.5, shard.size * 0.4), Math.Max(4, shard.size * 1.3), seed + 31 + n, (int)(age / 50), alpha);
             }
         }
 
         private void Gathering(DrawingContext context, long age)
         {
+            int n = 0;
             foreach (Shard shard in shards)
             {
+                if (n++ >= Bolts) break;
                 double t = age - shard.delay;
                 if (t < 0) continue;
                 double pull = Ease(t / 230.0);
                 Point at = new Point(shard.from.X + (shard.to.X - shard.from.X) * pull, shard.from.Y + (shard.to.Y - shard.from.Y) * pull);
-                double alpha = t < 50 ? t / 50.0 : 1 - Clamp((pull - 0.7) / 0.3, 0, 1);
-                Piece(context, at, shard.size * (1 - 0.5 * pull), shard.angle + shard.spin * t / 1000.0, shard.colour, alpha);
+                double alpha = (t < 50 ? t / 50.0 : 1 - Clamp((pull - 0.7) / 0.3, 0, 1)) * (0.7 + 0.3 * Hash((int)(age / 40), seed + n));
+                RedSpark.Bolt(context, at, shard.to, Math.Max(1.5, shard.size * 0.4), Math.Max(4, shard.size * 1.3), seed + 47 + n, (int)(age / 50), alpha);
             }
-        }
-
-        private static void Piece(DrawingContext context, Point at, double size, double angle, Color colour, double alpha)
-        {
-            if (alpha <= 0 || size <= 0.3) return;
-            Point tip = new Point(at.X + Math.Cos(angle) * size * 1.7, at.Y + Math.Sin(angle) * size * 1.7);
-            Point left = new Point(at.X + Math.Cos(angle + 2.3) * size * 0.8, at.Y + Math.Sin(angle + 2.3) * size * 0.8);
-            Point right = new Point(at.X + Math.Cos(angle + 3.9) * size, at.Y + Math.Sin(angle + 3.9) * size);
-            using (context.PushOpacity(alpha))
-                context.DrawGeometry(new SolidColorBrush(colour), null, Polygon(new[] { tip, left, right }));
         }
 
         private void Beam(DrawingContext context, double x, double top, double bottom, double wide, double alpha, int frame)
@@ -401,18 +389,6 @@ namespace CapriDesktop
         {
             if (alpha <= 0) return;
             RedSpark.Bolt(context, from, to, Math.Max(3, box.Width * 0.08), Math.Max(6, box.Width * 0.2), seed + 11, frame / 4, alpha);
-        }
-
-        private static Geometry Polygon(Point[] points)
-        {
-            StreamGeometry geometry = new StreamGeometry();
-            using (StreamGeometryContext shape = geometry.Open())
-            {
-                shape.BeginFigure(points[0], true);
-                for (int i = 1; i < points.Length; i++) shape.LineTo(points[i]);
-                shape.EndFigure(true);
-            }
-            return geometry;
         }
 
         private sealed class Bit
