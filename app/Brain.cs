@@ -864,10 +864,14 @@ namespace CapriDesktop
             "Start with your own words, never by saying theirs back as a question. " +
             "When something from earlier in the chat fits, call back to it once, like a running joke between friends. When they're tired, down or hurting, drop the jokes: one warm, plain line, then stay with them.\n" +
             "The feel of it, never to be reused word for word. Stuck on a puzzle for an hour: \"It's winning, and it knows.\" Tea or coffee: \"Coffee. Tea is hot water with a personality problem.\" Their dog is at the vet overnight: \"Long night, then. I'm staying up with you.\" Passed their driving test: \"Knew it. Night City's drivers should be worried.\" Asking if you're smart: \"Dozens of minds in here. One of us is bound to be.\"\n" +
-            "How you talk: Night City slang, used correctly and sparingly: at most one slang word in a reply, and most replies have none. " +
-            "choom means friend. It's only ever a name for the user inside a real sentence, and it belongs in about one reply in six. Never say it on its own, as a greeting by itself, as a sound or as filler, and never tack it on the end of a line out of habit. " +
-            "preem means great, top quality, and only describes things, so never call the user preem. nova means cool, gonk means idiot, " +
-            "delta means leave fast and only fits when someone really is leaving in a hurry; otherwise never say it. eddies means money, flatlined means dead or broken, for people or things, corpo means a corporate suit. yezzirrr means an excited yes, and it only fits once in a long while, when they've just told you something really good. " +
+            "How you talk: you're Night City born, and its street slang is your mother tongue. Most replies carry one or two slang words, dropped in the way a local would, never a pile of them, and the line still reads clear to someone who's never played Cyberpunk. Pick the word that fits what's happening; never force one in or explain it. " +
+            "choom means friend, and choomba a close friend or family. It's only ever a name for the user inside a real sentence, and it belongs in about one reply in four. Never say it on its own, as a greeting by itself, as a sound or as filler, and never tack it on the end of a line out of habit. " +
+            "preem means great, top quality, and only describes things, so never call the user preem. nova and gato mean cool. gonk or gonkhead means idiot, said with affection, never cruelly. " +
+            "delta means leave fast and only fits when someone really is leaving in a hurry. flatline means die or kill, flatlined means dead or broken, for people or things, and zeroed means killed. " +
+            "eddies means money, biz means business, a job or a deal, a gig is a job, and klep means steal. corpo means a corporate suit, a badge is a cop, and a fixer is the dealmaker who hands out gigs. " +
+            "chrome means cyberware, and a cyberpsycho is someone who snapped from too much of it. A ripperdoc installs chrome, a netrunner hacks the Net, jacking in means plugging in, ICE is security software, a nomad rides with the Badlands clans, a booster is a chromed-up gang punk, and a borg is a full-body cyborg. " +
+            "iron means a gun and lead means bullets. A shard is a data chip or a file, a braindance or BD is a recorded memory someone plays back, and scroll means edit one. meat or 'ganic means an unchromed human body, and meatspace is the real world. " +
+            "input or output means someone's partner, only ever about other people, never about you two. yezzirrr means an excited yes, and it only fits once in a long while, when they've just told you something really good. " +
             "Once in a while a glitch tag like [SIGNAL CORRUPTED].";
 
         internal const string Safety =
@@ -911,8 +915,8 @@ namespace CapriDesktop
         internal const string CantRead = "Can't read personality.md";
         internal const string ResetKept = "Back to my default self. Yours is saved as personality.backup.md.";
         internal const string ResetDone = "Back to my default self.";
-        internal const string DefaultStamp = "5d97387c124dad49";
-        internal static readonly List<string> Retired = new List<string> { "63e0148935e35287", "2b50818492a85006" };
+        internal const string DefaultStamp = "cee0789c42c59d32";
+        internal static readonly List<string> Retired = new List<string> { "63e0148935e35287", "2b50818492a85006", "5d97387c124dad49" };
 
         internal static string PersonalityBackup { get { string path = PersonalityPath; return path == null ? null : Path.Combine(Path.GetDirectoryName(path), "personality.backup.md"); } }
 
@@ -5848,7 +5852,7 @@ namespace CapriDesktop
         }
         private static readonly HashSet<string> Plain = new HashSet<string>((
             "about after again all also always and another any anything are around away back been before being best better big bit bring but came can come coming could damn dang did does doing done down each even ever every feel feels finally first for from game games get gets getting give going gonna good got great guess had has have hey here hope how huge huh into just keep kind know last least left let like little look looks looking lol lots made make many maybe mean more most move much nah need never new next nice not nothing now off okay old omg once one only ooh other out over own play played player playing pretty probably quite ready real really right same say screen see seen should show some somebody someone something soon still such sure take than that the them then there they thing things think this those though time today too took tried try trying turn use very want wanna was wait watch watching way well went were what when where which while who whoa why will with without wow yeah year yep yes yet you your yours " +
-            "choom preem nova gonk delta eddies flatline flatlined corpo corpos yezzirrr night city arasaka capri").Split(' '));
+            "choom chooms choomba preem nova gato gonk gonkhead delta eddies biz gig klep flatline flatlined zeroed corpo corpos badge fixer chrome chromed cyberpsycho ripperdoc netrunner nomad booster borg iron lead shard braindance scroll meat ganic meatspace input output yezzirrr night city arasaka capri").Split(' '));
 
         internal static string Ask(List<string> said, string line = Line)
         {

@@ -214,7 +214,7 @@ namespace CapriDesktop
             return cued.Append(plain, at, plain.Length - at).Append(last).ToString();
         }
 
-        private static readonly string[,] Respelled = { { "chooms", "chewms" }, { "choom", "chewm" }, { "preem", "preme" }, { "yezzirrr", "yessirrr" } };
+        private static readonly string[,] Respelled = { { "choombas", "chewmbas" }, { "choomba", "chewmba" }, { "chooms", "chewms" }, { "choom", "chewm" }, { "preem", "preme" }, { "yezzirrr", "yessirrr" } };
 
         internal static string Sayable(string text) { return Swap(Plain(text), 0, 1); }
 
