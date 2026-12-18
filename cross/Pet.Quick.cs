@@ -80,6 +80,14 @@ namespace CapriDesktop
             return null;
         }
 
+        internal string QuickHologram()
+        {
+            bool on = !Saved.Hologram;
+            try { SetHologram(on); }
+            catch (Exception error) { Brain.Log("hologram", -1, error.Message); return "FAILED"; }
+            return Saved.Hologram == on ? null : "ANIMATION OFF";
+        }
+
         internal Dictionary<string, object> ToolsCompanion(Dictionary<string, object> request)
         {
             string run = HuskJson.Text(request, "run");
@@ -173,6 +181,15 @@ namespace CapriDesktop
                 What = "She translates the text in the window you have focused.",
                 Done = delegate { return "TRANSLATING"; },
                 Why = ScanBlocked
+            });
+            tools.Add(new GlassQuickTool
+            {
+                Id = "hologram", Name = "HOLOGRAM", Icon = "holo", Hue = GlassHue.Cyan,
+                What = "Clicks go through her until you turn it off.",
+                Tag = delegate { return Saved.Hologram ? "HOLOGRAM ON" : "HOLOGRAM OFF"; },
+                Done = delegate { return Saved.Hologram ? "HOLOGRAM ON" : "HOLOGRAM OFF"; },
+                Why = delegate { return Saved.PngOnly ? "ANIMATION OFF" : null; },
+                Run = QuickHologram
             });
             return tools.ToArray();
         }
