@@ -15,7 +15,10 @@ namespace CapriDesktop
     {
         private static Process app;
         private static string ags;
-        private static bool failed, watching;
+        private static bool watching;
+        private static int failures;
+
+        private static bool Failed => failures >= 3;
         private static ChatWindow native;
 
         internal static ChatWindow Native => native;
@@ -30,8 +33,8 @@ namespace CapriDesktop
                 try { app.Kill(true); } catch (Exception) { }
                 app = null;
             }
-            else if (!failed && Program.Smoke == null && Ask("toggle")) return;
-            if (!failed && Program.Smoke == null && OperatingSystem.IsLinux() && Launch(pet)) return;
+            else if (!Failed && Program.Smoke == null && Ask("toggle")) return;
+            if (!Failed && Program.Smoke == null && OperatingSystem.IsLinux() && Launch(pet)) return;
             OpenNative(pet);
         }
 
@@ -107,14 +110,14 @@ namespace CapriDesktop
         private static void Watch(Pet pet, Process opened, string ready)
         {
             Stopwatch waited = Stopwatch.StartNew();
-            while (waited.Elapsed < TimeSpan.FromSeconds(15))
+            while (waited.Elapsed < TimeSpan.FromSeconds(40))
             {
-                if (File.Exists(ready)) return;
+                if (File.Exists(ready)) { failures = 0; return; }
                 if (opened.HasExited) break;
                 System.Threading.Thread.Sleep(100);
             }
             try { if (!opened.HasExited) opened.Kill(true); } catch (Exception) { }
-            failed = true;
+            failures++;
             if (app == opened) app = null;
             Dispatcher.UIThread.Post(delegate { OpenNative(pet); });
         }

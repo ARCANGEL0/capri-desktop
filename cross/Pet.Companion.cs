@@ -91,7 +91,8 @@ namespace CapriDesktop
             }
             if (kind == "reply")
                 return Dispatcher.UIThread.Invoke(() => HuskJson.Map("ok", true, "thinking", Talk != null && Talk.Thinks,
-                    "done", Talk == null || Talk.Done, "text", Talk == null || Talk.Reply == null ? "" : Talk.Shown ?? ""));
+                    "done", Talk == null || Talk.Done, "text", Talk == null || Talk.Reply == null ? "" : Talk.Shown ?? "",
+                    "full", Talk == null ? "" : Talk.Reply ?? ""));
             if (kind == "react")
             {
                 string name = HuskJson.Text(request, "name");

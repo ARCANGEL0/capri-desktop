@@ -38,7 +38,9 @@ namespace CapriDesktop
         private readonly List<Line> lines = new List<Line>();
         private ComposerInput session;
         private double scroll;
-        private bool waiting, seen, heard, stick = true;
+        private bool waiting, seen, stick = true;
+        private long quietSince = -1;
+        private string before;
 
         internal bool Waiting => waiting;
         internal int Count => lines.Count;
@@ -144,7 +146,9 @@ namespace CapriDesktop
             lines.Add(new Line { Mine = true, Text = text });
             lines.Add(new Line { Pending = true });
             waiting = true;
-            seen = heard = false;
+            seen = false;
+            quietSince = -1;
+            before = pet.Talk.Reply;
             stick = true;
             pet.Talk.ChatTurn();
             pet.Hear(text);
@@ -163,14 +167,18 @@ namespace CapriDesktop
             if (waiting)
             {
                 Talk talk = pet.Talk;
-                if (talk.Thinks || talk.Reply != null) seen = true;
+                if (talk.Thinks) { seen = true; quietSince = -1; }
                 Line last = lines.Count > 0 ? lines[lines.Count - 1] : null;
-                if (last != null && last.Pending && seen && talk.Reply != null)
+                if (last != null && last.Pending && talk.Reply != null && (seen || talk.Reply != before))
                 {
-                    last.Text = string.Join(" ", (talk.Shown ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
-                    if (last.Text.Length > 0) heard = true;
+                    last.Text = string.Join(" ", talk.Reply.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+                    Finish();
                 }
-                if (heard && (talk.Done || !talk.Thinks && talk.Reply == null)) Finish();
+                else if (seen && !talk.Thinks && talk.Reply == null)
+                {
+                    if (quietSince < 0) quietSince = Environment.TickCount64;
+                    else if (Environment.TickCount64 - quietSince > 2000) Finish();
+                }
             }
             if (IsVisible) art.InvalidateVisual();
         }
@@ -326,10 +334,10 @@ namespace CapriDesktop
                             if (line.Pending && line.Text.Length == 0)
                             {
                                 double phase = Environment.TickCount64 / 220.0;
-                                for (int i = 0; i < 3; i++) c.FillRectangle(new SolidColorBrush(Fade(colour, 0.25 + 0.75 * Math.Clamp(Math.Sin(phase - i * 0.9) * 0.5 + 0.5, 0, 1))), new Rect(x0 + 10 + i * 10, my + 14, 5, 5));
+                                for (int i = 0; i < 3; i++) c.FillRectangle(new SolidColorBrush(Fade(colour, 0.25 + 0.75 * Math.Clamp(Math.Sin(phase - i * 0.9) * 0.5 + 0.5, 0, 1))), new Rect(x0 + 10 + i * 10, my + 21, 5, 5));
                                 continue;
                             }
-                            double ty = my + 17;
+                            double ty = my + 24;
                             foreach (string row in rows) { Write(c, row, x0 + 6, ty, BodyFace, Fit(row, BodyFace, 14, wide - 14), Fade(colour, 0.85)); ty += 22; }
                         }
                     }
@@ -344,7 +352,7 @@ namespace CapriDesktop
 
                     double ix0 = IconW + 120, ix1 = IconW + Wide - 46, iy0 = InputY, iy1 = InputY + InputTall, ib = 8;
                     c.DrawGeometry(new SolidColorBrush(Fade(Amber, 0.08)), new Pen(new SolidColorBrush(Fade(Amber, 0.85)), 1),
-                        Shape(new Point(ix0 + ib, iy0), new Point(ix1 - ib, iy0), new Point(ix1, iy0 + ib), new Point(ix1, iy1), new Point(ix0 + ib, iy1), new Point(ix0, iy1 - ib), new Point(ix0, iy0 + ib)));
+                        Shape(new Point(ix0, iy0), new Point(ix1 - ib, iy0), new Point(ix1, iy0 + ib), new Point(ix1, iy1), new Point(ix0 + ib, iy1), new Point(ix0, iy1 - ib)));
                     double kx = IconW + Wide - 38;
                     Key(c, kx, iy0 + 2, "");
                     Pen arrow = new Pen(new SolidColorBrush(Cyan), 1.4);

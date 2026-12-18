@@ -224,10 +224,10 @@ const drawRows = (ctx: any, pa: number) => {
         path(); ctx.setSourceRGBA(FC[0] / 255, FC[1] / 255, FC[2] / 255, ma * 0.7); ctx.setLineWidth(0.8); ctx.stroke()
         if (l.pending && !l.text) {
             const phase = now / 220
-            for (let i = 0; i < 3; i++) fillQuad(ctx, plane, x0 + 10 + i * 10, my + 14, x0 + 15 + i * 10, my + 19, FC, ma * (0.25 + 0.75 * clamp(Math.sin(phase - i * 0.9) * 0.5 + 0.5)))
+            for (let i = 0; i < 3; i++) fillQuad(ctx, plane, x0 + 10 + i * 10, my + 21, x0 + 15 + i * 10, my + 26, FC, ma * (0.25 + 0.75 * clamp(Math.sin(phase - i * 0.9) * 0.5 + 0.5)))
             return
         }
-        let ty = my + 17
+        let ty = my + 24
         for (const line of rows) {
             tiltText(ctx, plane, x0 + 6, ty, line, PLAY, fitSize(ctx, line, PLAY, 14, fw - 14), FC, 0.85 * ma)
             ty += 22
@@ -247,7 +247,7 @@ const drawRows = (ctx: any, pa: number) => {
 const drawInput = (ctx: any, fA: number) => {
     const x0 = ICONW + 120, x1 = ICONW + W - 46, y0 = INPUT_Y, y1 = INPUT_Y + INPUT_H, bv = 8
     const A = NEON.amber
-    const pts: [number, number][] = [[x0 + bv, y0], [x1 - bv, y0], [x1, y0 + bv], [x1, y1], [x0 + bv, y1], [x0, y1 - bv], [x0, y0 + bv]]
+    const pts: [number, number][] = [[x0, y0], [x1 - bv, y0], [x1, y0 + bv], [x1, y1], [x0 + bv, y1], [x0, y1 - bv]]
     trace(ctx, plane, pts); ctx.setSourceRGBA(A[0] / 255, A[1] / 255, A[2] / 255, 0.08 * fA); ctx.fill()
     trace(ctx, plane, pts); ctx.setSourceRGBA(A[0] / 255, A[1] / 255, A[2] / 255, 0.85 * fA); ctx.setLineWidth(1); ctx.stroke()
     const room = x1 - x0 - 24
@@ -356,21 +356,27 @@ const send = async () => {
     draft = ""; stick = true; waiting = true
     lines.push({ who: "you", text, born: Date.now() }, { who: "her", text: "", pending: true, born: Date.now() })
     kick()
+    const answer = (r: any) => String(r?.full ?? (r?.done ? r?.text : "") ?? "")
     let before = ""
-    try { before = String((await post({ kind: "reply" }))?.text ?? "") } catch {}
+    try { before = answer(await post({ kind: "reply" })) } catch {}
     try {
         const ok = await post({ kind: "hear", text, chat: true })
         if (!ok?.ok) throw new Error("refused")
     } catch { finish(); return }
-    let seen = false, heard = false
+    let seen = false, quietSince = 0
     const started = Date.now()
     poll = interval(250, () => {
         post({ kind: "reply" }).then((r) => {
-            const said = String(r?.text ?? "")
-            if (r?.thinking) seen = true
-            if (said && (seen || said !== before)) { seen = heard = true; const last = lines[lines.length - 1]; if (last?.pending) last.text = said.replace(/\s+/g, " ") }
-            if (heard && (r?.done || !r?.thinking && !said)) finish()
-            else if (Date.now() - started > 120000) finish()
+            const said = answer(r)
+            if (r?.thinking) { seen = true; quietSince = 0 }
+            if (said && (seen || said !== before)) {
+                const last = lines[lines.length - 1]
+                if (last?.pending) last.text = said.replace(/\s+/g, " ")
+                finish()
+            } else if (seen && !r?.thinking && !said) {
+                if (!quietSince) quietSince = Date.now()
+                else if (Date.now() - quietSince > 2000) finish()
+            } else if (Date.now() - started > 120000) finish()
             kick()
         }).catch(() => { if (Date.now() - started > 15000) finish() })
     })
