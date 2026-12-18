@@ -133,11 +133,6 @@ namespace CapriDesktop
                     int size;
                     if (headers.ContainsKey("Transfer-Encoding") || !headers.TryGetValue("Content-Length", out length) || !int.TryParse(length, NumberStyles.None, CultureInfo.InvariantCulture, out size) || size < 0) { Reply(stream, 400, Refused("length")); return; }
                     if (size > BodyLimit) { Reply(stream, 413, Refused("too_large")); return; }
-                    lock (gate)
-                    {
-                        if (TimedOut(Environment.TickCount, windowStart, 60000)) { windowStart = Environment.TickCount; events = 0; }
-                        if (events >= EventLimit) { Reply(stream, 429, Refused("rate_limited")); return; }
-                    }
                     byte[] body = new byte[size];
                     for (int at = 0; at < size;)
                     {
@@ -149,10 +144,17 @@ namespace CapriDesktop
                     try { request = HuskJson.Read(new UTF8Encoding(false, true).GetString(body)) as Dictionary<string, object>; }
                     catch (Exception) { Reply(stream, 400, Refused("bad_json")); return; }
                     if (request == null || HuskJson.Text(request, "kind").Length == 0) { Reply(stream, 400, Refused("bad_kind")); return; }
+                    bool counted = !ReadOnly(request);
+                    if (counted)
+                        lock (gate)
+                        {
+                            if (TimedOut(Environment.TickCount, windowStart, 60000)) { windowStart = Environment.TickCount; events = 0; }
+                            if (events >= EventLimit) { Reply(stream, 429, Refused("rate_limited")); return; }
+                        }
                     Func<Dictionary<string, object>, Dictionary<string, object>> received = Received;
                     Dictionary<string, object> answer = received != null ? received(request) : Refused("no_handler");
                     object accepted = HuskJson.Get(answer, "ok");
-                    if (accepted is bool && (bool)accepted) lock (gate) events++;
+                    if (counted && accepted is bool && (bool)accepted) lock (gate) events++;
                     Reply(stream, 200, answer ?? Refused("no_answer"));
                 }
             }
@@ -163,6 +165,12 @@ namespace CapriDesktop
                 lock (gate) clients.Remove(client);
                 client.Close();
             }
+        }
+
+        internal static bool ReadOnly(Dictionary<string, object> request)
+        {
+            string kind = HuskJson.Text(request, "kind");
+            return kind == "reply" || kind == "state" || kind == "tools" && HuskJson.Text(request, "run").Length == 0;
         }
 
         private static Dictionary<string, object> Refused(string why)

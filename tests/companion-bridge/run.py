@@ -85,9 +85,12 @@ class CompanionChecks(unittest.TestCase):
             send(b" " * 8193, 413, "too_large")
             send(b"", 400, "bad_json")
             send({"kind": "guard", "name": "call", "on": "on"}, 200, "bad_guard")
+            react = {"kind": "react", "name": "glitch"}
             for _ in range(60):
-                send(state)
-            send(state, 429, "rate_limited")
+                send(react)
+            send(react, 429, "rate_limited")
+            send(state)
+            send({"kind": "reply"})
 
     def test_allowlists_and_dispatcher_expiry(self):
         with bridge() as (send, _, _, _):
