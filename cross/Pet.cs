@@ -1812,7 +1812,7 @@ namespace CapriDesktop
                             if (updateItem != null) updateItem.Header = "Get Capri " + ready.Version;
                             updateNote = problem + " Right-click me > Get Capri " + ready.Version + " to download it yourself.";
                         }
-                        else updateNote = "I couldn't update: " + problem + " I'm still on " + typeof(Pet).Assembly.GetName().Version.ToString(3) + ".";
+                        else updateNote = "I couldn't update: " + problem + " I'm still on " + ForkUpdater.Shown() + ".";
                         UpdateNews = updateNote;
                         NotifySettings();
                         return;

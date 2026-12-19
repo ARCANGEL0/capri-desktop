@@ -449,7 +449,7 @@ namespace CapriDesktop
         {
             internal double Frame = 1, Scale = 1.6;
             internal bool Shadow;
-            private static readonly string Version = Assembly.GetExecutingAssembly().GetName().Version.ToString() + "V";
+            private static readonly string Version = ForkUpdater.Shown() + "V";
             public override void Render(DrawingContext c)
             {
                 double f = Frame, a = Scale; if (f <= 0) return;

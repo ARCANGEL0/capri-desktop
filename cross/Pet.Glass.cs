@@ -75,8 +75,7 @@ namespace CapriDesktop
             WireGlassHome();
             if (glassScene == null)
             {
-                Version v = typeof(Pet).Assembly.GetName().Version;
-                glassScene = new MainframeGlass(this, v.Major + "." + v.Minor + "." + Math.Max(0, v.Build) + "V");
+                glassScene = new MainframeGlass(this, ForkUpdater.Shown() + "V");
             }
             if (glassWindow == null) glassWindow = new GlassHostWindow(glassScene, GlassZoom());
             bool hidden = !glassWindow.IsVisible;
@@ -129,8 +128,7 @@ namespace CapriDesktop
 
         internal void GlassChecks(List<string> checks)
         {
-            Version v = typeof(Pet).Assembly.GetName().Version;
-            MainframeGlass scene = new MainframeGlass(this, v.Major + "." + v.Minor + "." + Math.Max(0, v.Build) + "V");
+            MainframeGlass scene = new MainframeGlass(this, ForkUpdater.Shown() + "V");
             for (int tab = 0; tab < GlassPages.Length; tab++)
             {
                 scene.Back();

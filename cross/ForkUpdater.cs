@@ -64,6 +64,9 @@ namespace CapriDesktop
 
         internal static Version Current() { return Installed() ?? Built(); }
 
+        // What she shows as her version: the CyberArch one, or the upstream build number if this build has none.
+        internal static string Shown() { Version v = Current() ?? typeof(ForkUpdater).Assembly.GetName().Version; return v.ToString(3); }
+
         // The newest finished cybershell-v* release in GitHub's list, or null when there isn't one.
         internal static LinuxAppImageUpdater.ReleaseDocument Latest(string json)
         {

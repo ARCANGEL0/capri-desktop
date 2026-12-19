@@ -232,7 +232,7 @@ namespace CapriDesktop
                 int opens = 0;
                 pet.SelfClose = () => closed = true;
                 pet.SelfBrowse = url => { if (url != pet.UpdatePage) throw new Exception("Install used a different update page from the menu."); opens++; };
-                foreach (string tag in new[] { "99.1.0", System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString(), "0.0.1" })
+                foreach (string tag in new[] { "99.1.0", ForkUpdater.Current().ToString(3), "0.0.1" })
                 {
                     pet.ShowUpdate("{\"tag_name\":\"v" + tag + "\"}", true);
                     string status = Hands.Do("updates", new ToolArguments { Action = "status" });

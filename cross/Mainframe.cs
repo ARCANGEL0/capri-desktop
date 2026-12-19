@@ -575,7 +575,7 @@ namespace CapriDesktop
             remoteKey = Key("Remote", 100, 539, 88, 18, OpenRemote);
             AutomationProperties.SetName(remoteKey, "Capri Remote: chat with her from your phone");
             // Her version sits where Mods was, beside Support, now Mods is up by Settings.
-            build = Caption("v" + typeof(Pet).Assembly.GetName().Version.ToString(), 196, 539, 66, 18, MainframeTheme.Faint, 34.0 / 3); build.Align = TextAlignment.Right;
+            build = Caption("v" + ForkUpdater.Shown(), 196, 539, 66, 18, MainframeTheme.Faint, 34.0 / 3); build.Align = TextAlignment.Right;
             // Shorter than a band's other keys and level with CAPRI, so its lit rim stays off the band's teal rule (Lachy, 4 Nov).
             support = Key("Support", 268, 539, 88, 18, () => { if (Program.Smoke == null) Pet.Browse("https://ko-fi.com/lachysdev"); });
             support.Heart = true;

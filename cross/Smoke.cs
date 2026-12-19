@@ -2328,7 +2328,7 @@ namespace CapriDesktop
                 MainframeWait(() => pet.MainframeUpdate != "Checking for updates...", "a tray update failure");
                 if (pet.MainframeUpdate != failure || pet.UpdateNews != failure) throw new Exception("The tray update check failed silently.");
                 pet.UpdateNews = null;
-                string version = typeof(Pet).Assembly.GetName().Version.ToString();
+                string version = ForkUpdater.Current().ToString(3);
                 pet.ReadUpdate = delegate { return "{\"tag_name\":\"v" + version + "\"}"; };
                 pet.MainframeUpdateCheck();
                 MainframeWait(() => pet.MainframeUpdate != "Checking for updates...", "a current release");
@@ -7246,7 +7246,7 @@ namespace CapriDesktop
             string wrong = null;
             if (settings == null || mods == null || remote == null || support == null || frame.ModsShown || frame.Count("Mods") != 1) wrong = "it has no Settings, Remote and Support with one Mods";
             else if (Canvas.GetLeft(settings) != 146 || Canvas.GetTop(settings) != 20 || Canvas.GetLeft(mods) != 234 || Canvas.GetTop(mods) != 20 || mods.Width != 56 || mods.Height != 22) wrong = "Mods is at " + Canvas.GetLeft(mods) + ", " + Canvas.GetTop(mods);
-            else if (!version.IsVisible || version.Text != "v" + typeof(Pet).Assembly.GetName().Version || Canvas.GetLeft(version) != 196 || version.Width != 66 || Canvas.GetTop(version) != Canvas.GetTop(support) || version.Align != TextAlignment.Right
+            else if (!version.IsVisible || version.Text != "v" + ForkUpdater.Shown() || Canvas.GetLeft(version) != 196 || version.Width != 66 || Canvas.GetTop(version) != Canvas.GetTop(support) || version.Align != TextAlignment.Right
                 || Canvas.GetLeft(remote) + remote.Width > Canvas.GetLeft(version) || Canvas.GetLeft(version) + version.Width > Canvas.GetLeft(support) || version.TextFits() != null) wrong = "the version " + version.Text + " is at " + Canvas.GetLeft(version) + ", " + Canvas.GetTop(version);
             frame.ShowSettings(true);
             if (wrong == null && (mods.IsVisible || version.IsVisible)) wrong = "Mods or the version stayed on Settings' page";
