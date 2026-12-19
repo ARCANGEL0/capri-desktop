@@ -38,7 +38,7 @@ namespace CapriDesktop
         internal const string OfflineLine = "I'm offline. Turn it off in Mainframe > PRIVACY.";
         internal static readonly NetPlace[] Places =
         {
-            new NetPlace("updates", "Update checks and downloads", "api.github.com/repos/lachydotmcg/capri-desktop/releases,github.com/lachydotmcg/capri-desktop/releases,release-assets.githubusercontent.com,objects.githubusercontent.com,github-releases.githubusercontent.com", "Checks her version and downloads updates."),
+            new NetPlace("updates", "Update checks and downloads", "api.github.com/repos/ARCANGEL0/capri-desktop/releases,github.com/ARCANGEL0/capri-desktop/releases,release-assets.githubusercontent.com,objects.githubusercontent.com,github-releases.githubusercontent.com", "Checks her version and downloads updates."),
             new NetPlace("packs", "Brain and voice packs", "huggingface.co,github.com/ggml-org/llama.cpp/releases,github.com/k2-fsa/sherpa-onnx/releases,github.com/lachydotmcg/capri-desktop/releases/download/voice-pack-1,github.com/lachydotmcg/capri-desktop/releases/download/hd-voice-1", "Downloads local brains, voices and their tools."),
             new NetPlace("crashes", "Crash reports", "capri-reactions.lachydotmcg.workers.dev/crash", "Sends crash details when you allow reports.", false),
             new NetPlace("codes", "Capri codes", "capri-reactions.lachydotmcg.workers.dev/brain", "Sends your chats and pictures to the brain on your Capri code or Max pass."),

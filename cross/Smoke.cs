@@ -970,7 +970,7 @@ namespace CapriDesktop
                 checks.Add("PASS cloud brain: Brain offers a free NVIDIA key or any API key in a hidden box, explains one that isn't a key, lists a key's models to pick from with Nemotron Super and Nemotron's reasoning model marked recommended, and Forget goes back to Ollama");
                 // Updates: a newer finished release puts Get Capri X in her menu and she mentions it once; older releases, drafts and odd tags don't.
                 pet.Saved.UpdateSeen = null;
-                pet.ShowUpdate("{\"tag_name\":\"v99.1.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://github.com/lachydotmcg/capri-desktop/releases/tag/v99.1.0\",\"assets\":[{\"name\":\"Capri-linux-x64.tar.gz\"}]}");
+                pet.ShowUpdate("{\"tag_name\":\"v99.1.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://github.com/ARCANGEL0/capri-desktop/releases/tag/v99.1.0\",\"assets\":[{\"name\":\"Capri-linux-x64.tar.gz\"}]}");
                 string updateChoice = pet.UpdateChoice;
                 string updateNews = pet.UpdateNews;
                 string updatePage = pet.UpdatePage;
@@ -989,9 +989,23 @@ namespace CapriDesktop
                 pet.UpdateNews = null;
                 pet.Saved.UpdateSeen = null;
                 pet.Save();
-                if (updateChoice != "Get Capri 99.1.0" || updateNews != "Capri 99.1.0 is out. Right-click me > Get Capri 99.1.0." || updatePage != "https://github.com/lachydotmcg/capri-desktop/releases/tag/v99.1.0") throw new Exception("A newer release wasn't offered: " + updateChoice + " | " + updateNews + " | " + updatePage);
-                if (updateAgain != null || updateKept != "Get Capri 99.1.0" || draftChoice != null || oddPage != "https://github.com/lachydotmcg/capri-desktop/releases/latest" || olderChoice != null || pet.UpdateChoice != null || !oddTags) throw new Exception("The update notice went wrong: " + updateAgain + " | " + updateKept + " | " + draftChoice + " | " + oddPage + " | " + olderChoice + " | " + pet.UpdateChoice + " | " + oddTags);
+                if (updateChoice != "Get Capri 99.1.0" || updateNews != "Capri 99.1.0 is out. Right-click me > Get Capri 99.1.0." || updatePage != "https://github.com/ARCANGEL0/capri-desktop/releases/tag/v99.1.0") throw new Exception("A newer release wasn't offered: " + updateChoice + " | " + updateNews + " | " + updatePage);
+                if (updateAgain != null || updateKept != "Get Capri 99.1.0" || draftChoice != null || oddPage != "https://github.com/ARCANGEL0/capri-desktop/releases/latest" || olderChoice != null || pet.UpdateChoice != null || !oddTags) throw new Exception("The update notice went wrong: " + updateAgain + " | " + updateKept + " | " + draftChoice + " | " + oddPage + " | " + olderChoice + " | " + pet.UpdateChoice + " | " + oddTags);
                 checks.Add("PASS updates: a newer GitHub release puts Get Capri X in her right-click menu and she says so once; older releases, drafts, odd tags and other sites don't");
+                pet.ShowUpdate("[{\"tag_name\":\"v99.9.0\",\"draft\":false},{\"tag_name\":\"cybershell-v99.1.0\",\"draft\":false},{\"tag_name\":\"cybershell-v99.3.0\",\"draft\":false},{\"tag_name\":\"cybershell-v99.4.0\",\"draft\":true}]");
+                string forkChoice = pet.UpdateChoice, forkPage = pet.UpdatePage;
+                pet.ShowUpdate("[]", true);
+                string forkEmpty = pet.UpdateNews;
+                pet.UpdateNews = null;
+                pet.Saved.UpdateSeen = null;
+                pet.Save();
+                if (forkChoice != "Get Capri 99.3.0" || forkPage != "https://github.com/ARCANGEL0/capri-desktop/releases/tag/cybershell-v99.3.0" || pet.UpdateChoice != "Get Capri 99.3.0" || forkEmpty != "There's no Capri release on the CyberArch fork yet."
+                    || Pet.ReleaseVersion("cybershell-v1.0.2") != new Version(1, 0, 2, 0) || ForkUpdater.Official("https://github.com/lachydotmcg/capri-desktop/releases/download/v1.0.4/Capri-linux-x64.tar.gz")
+                    || !ForkUpdater.Official("https://github.com/ARCANGEL0/capri-desktop/releases/download/cybershell-v1.0.1/Capri-linux-x64.tar.gz")
+                    || ForkUpdater.Built() == null)
+                    throw new Exception("The CyberArch fork's releases were read wrong: " + forkChoice + " | " + forkPage + " | " + pet.UpdateChoice + " | " + forkEmpty);
+                pet.ShowUpdate("{\"tag_name\":\"v0.0.1\"}");
+                checks.Add("PASS fork updates: only the CyberArch fork's newest finished cybershell-v release counts, upstream tags and drafts don't, and downloads must come from the fork");
                 // Check my screen: the right screenshot tool for the desktop, shrunk to a JPEG, and a plain answer when no tool works.
                 List<InstalledApp> kate = new List<InstalledApp> { new InstalledApp("Kate", "exec:kate") };
                 bool toolsRight = Eyes.FreshAsk(null, "0.7.9.0") && Eyes.FreshAsk("0.7.8.0\n", "0.7.9.0") && !Eyes.FreshAsk("0.7.9.0\n", "0.7.9.0")

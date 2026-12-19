@@ -618,8 +618,8 @@ namespace CapriDesktop
         private const string IssuesPage = "https://github.com/lachydotmcg/capri-desktop/issues";
         // She checks GitHub's latest release now and then. Started from the Linux AppImage she downloads it and offers a
         // restart (LinuxAppImageUpdater), and so does her Capri.app on a Mac (MacAppUpdater); a tarball or a package gets its page.
-        private const string LatestRelease = "https://api.github.com/repos/lachydotmcg/capri-desktop/releases/latest";
-        private const string ReleasesPage = "https://github.com/lachydotmcg/capri-desktop/releases/latest";
+        private const string LatestRelease = ForkUpdater.Api;
+        private const string ReleasesPage = ForkUpdater.Page;
         // Windows' ten steps. Her saved size is in pixels, and the six older steps are all still here, so a saved size keeps its look.
         internal static readonly double[] Sizes = { 140, 170, 200, 240, 280, 320, 380, 440, 500, 560 };
         internal static readonly string[] SizeNames = { "Tiny", "Small", "Small+", "Medium", "Medium+", "Large", "Large+", "Huge", "Huge+", "Giant" };
@@ -1665,7 +1665,7 @@ namespace CapriDesktop
             NotifySettings();
             Func<string> read = ReadUpdate;
             string data = folder;
-            Func<string, LinuxUpdateReady> prepare = PrepareUpdate ?? (Program.Smoke != null ? null : (Func<string, LinuxUpdateReady>)(json => OperatingSystem.IsMacOS() ? MacAppUpdater.Prepare(json, data, typeof(Pet).Assembly.GetName().Version) : LinuxAppImageUpdater.Prepare(json, data, typeof(Pet).Assembly.GetName().Version)));
+            Func<string, LinuxUpdateReady> prepare = PrepareUpdate ?? (Program.Smoke != null ? null : (Func<string, LinuxUpdateReady>)(json => OperatingSystem.IsLinux() ? ForkUpdater.Prepare(json, data) : null));
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string latest = null;
@@ -1722,15 +1722,22 @@ namespace CapriDesktop
         internal string ShowUpdate(string latest, bool asked = false)
         {
             Release found = null;
-            try { using (MemoryStream body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(latest ?? ""))) found = (Release)new DataContractJsonSerializer(typeof(Release)).ReadObject(body); }
-            catch (Exception) { }
-            Version current = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+            bool listed = (latest ?? "").TrimStart().StartsWith("[", StringComparison.Ordinal);
+            if (listed)
+            {
+                LinuxAppImageUpdater.ReleaseDocument fork = ForkUpdater.Latest(latest);
+                if (fork != null) found = new Release { Tag = fork.Tag, Page = ForkUpdater.PagePrefix + "tag/" + fork.Tag };
+            }
+            else
+                try { using (MemoryStream body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(latest ?? ""))) found = (Release)new DataContractJsonSerializer(typeof(Release)).ReadObject(body); }
+                catch (Exception) { }
+            Version current = ForkUpdater.Current() ?? System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
             Version released = found == null || found.Draft || found.Prerelease ? null : ReleaseVersion(found.Tag);
             string version = released == null ? null : Newer(found.Tag, current);
             if (ContextMenu == null) return null;
             if (asked && released == null)
             {
-                updateNote = "Couldn't check for updates. Check your connection and try again.";
+                updateNote = listed ? "There's no Capri release on the CyberArch fork yet." : "Couldn't check for updates. Check your connection and try again.";
                 UpdateNews = updateNote;
                 return null;
             }
@@ -1742,12 +1749,12 @@ namespace CapriDesktop
                 updatePage = null;
                 if (asked)
                 {
-                    updateNote = "You're on the latest version (" + current.ToString() + ").";
+                    updateNote = "You're on the latest version (" + current.ToString(current.Revision > 0 ? 4 : 3) + ").";
                     UpdateNews = updateNote;
                 }
                 return null;
             }
-            updatePage = found.Page != null && found.Page.StartsWith("https://github.com/lachydotmcg/capri-desktop/releases/", StringComparison.Ordinal) ? found.Page : ReleasesPage;
+            updatePage = found.Page != null && found.Page.StartsWith(ForkUpdater.PagePrefix, StringComparison.Ordinal) ? found.Page : ReleasesPage;
             if (updateItem == null)
             {
                 updateItem = Tipped(new MenuItem(), "Get the newer Capri");
@@ -1825,7 +1832,7 @@ namespace CapriDesktop
         }
 
         // Smoke swaps these so a test never starts the helper or closes her.
-        internal Func<LinuxUpdateReady, int, string, Process> InstallUpdate = OperatingSystem.IsMacOS() ? MacAppUpdater.Install : LinuxAppImageUpdater.Install;
+        internal Func<LinuxUpdateReady, int, string, Process> InstallUpdate = ForkUpdater.Install;
         internal Action RestartQuit;
 
         // The release's version when it's newer than hers, like "0.7.6". Null for older, odd or missing tags.
@@ -1838,6 +1845,7 @@ namespace CapriDesktop
         internal static Version ReleaseVersion(string tag)
         {
             Version found;
+            if (tag != null && tag.StartsWith(ForkUpdater.Prefix, StringComparison.Ordinal)) tag = tag.Substring(ForkUpdater.Prefix.Length - 1);
             if (tag == null || !System.Text.RegularExpressions.Regex.IsMatch(tag, @"^[vV]?\d+\.\d+(\.\d+){0,2}$") || !Version.TryParse(tag.TrimStart('v', 'V'), out found)) return null;
             return new Version(found.Major, found.Minor, Math.Max(0, found.Build), Math.Max(0, found.Revision));
         }

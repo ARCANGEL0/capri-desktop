@@ -29,6 +29,7 @@ namespace CapriDesktop
         internal string Hash;
         internal long Size;
         internal bool Mac;
+        internal string Tag;
     }
 
     internal sealed class LinuxUpdatePlan

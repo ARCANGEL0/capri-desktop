@@ -18,6 +18,9 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="CybershellVersion" Value="$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../cybershell-version').Trim())" />
+  </ItemGroup>
+  <ItemGroup>
     <None Include="../docs/provenance/SkiaSharp/LICENSE.md" Link="licenses/native-font-bootstrap-SkiaSharp-MIT.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="native/capri-input" Condition="Exists('native/capri-input')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="bridge/**/*.py;bridge/**/*.json;bridge/**/*.md;bridge/**/*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
