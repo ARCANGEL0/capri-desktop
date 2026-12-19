@@ -615,7 +615,7 @@ namespace CapriDesktop
         internal const string FreeKeySteps = "Make a key on NVIDIA's page and copy it. Open Mainframe > BRAIN > Change > NVIDIA and paste it.";
         internal const string DiscordPage = "https://discord.gg/capridesktop";
         internal const string HelpPage = "https://capriai.app/help/";
-        private const string IssuesPage = "https://github.com/lachydotmcg/capri-desktop/issues";
+        private const string IssuesPage = "https://github.com/ARCANGEL0/capri-desktop/issues";
         // She checks GitHub's latest release now and then. Started from the Linux AppImage she downloads it and offers a
         // restart (LinuxAppImageUpdater), and so does her Capri.app on a Mac (MacAppUpdater); a tarball or a package gets its page.
         private const string LatestRelease = ForkUpdater.Api;

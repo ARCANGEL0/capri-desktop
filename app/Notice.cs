@@ -220,7 +220,7 @@ namespace CapriDesktop
     internal static class ProblemKeys
     {
         internal const string HelpPage = "https://capriai.app/help/";
-        internal const string IssuesPage = "https://github.com/lachydotmcg/capri-desktop/issues";
+        internal const string IssuesPage = "https://github.com/ARCANGEL0/capri-desktop/issues";
         internal const string Next = "If it keeps happening, press Copy error details, then ";
         internal static Action<string> Copy = delegate(string text) { try { Clipboard.SetText(text); } catch (System.Runtime.InteropServices.ExternalException) { } };
         internal static Action<string> Open = delegate(string page) { try { Process.Start(page); } catch (System.ComponentModel.Win32Exception) { } };
