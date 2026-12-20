@@ -9,10 +9,7 @@ using Avalonia;
 
 namespace CapriDesktop
 {
-    // Her own mouse and keyboard for a whole job: one capri-input --session helper keeps a virtual pointer and keyboard
-    // alive, so she glides, holds keys and buttons, and types like a person instead of starting a process per input.
-    // Every input is stamped as hers, so the idle watcher can tell her hands from theirs.
-    internal sealed class NativeHands : IDisposable
+    internal sealed class NativeHands : ISkydiveHands
     {
         internal const int Hz = 120;
         private readonly Process helper;
@@ -23,8 +20,8 @@ namespace CapriDesktop
         private bool closed;
 
         internal Rect Layout { get; }
-        internal double X { get; private set; }
-        internal double Y { get; private set; }
+        public double X { get; private set; }
+        public double Y { get; private set; }
         internal bool Holding { get { lock (gate) return heldKeys.Count > 0 || heldButtons.Count > 0; } }
 
         private NativeHands(Process helper, Rect layout, Point at)
@@ -99,8 +96,9 @@ namespace CapriDesktop
             X = x; Y = y;
         }
 
-        // A person's path: a curved, eased glide that overshoots a little on long moves, at about Hz steps a second.
-        internal void Glide(double x, double y, CancellationToken token, Action<double, double> guard = null)
+        public void Sync(double x, double y) { X = x; Y = y; }
+
+        public void Glide(double x, double y, CancellationToken token, Action<double, double> guard = null)
         {
             double w = Math.Max(1, Layout.Width), h = Math.Max(1, Layout.Height);
             List<double[]> path = Chores.Path((X - Layout.X) / w, (Y - Layout.Y) / h, (x - Layout.X) / w, (y - Layout.Y) / h, Environment.TickCount);
@@ -114,29 +112,29 @@ namespace CapriDesktop
             MoveTo(x, y);
         }
 
-        internal void Relative(double dx, double dy) { Send(FormattableString.Invariant($"rel {dx:0.##} {dy:0.##}")); }
+        public void Relative(double dx, double dy) { Send(FormattableString.Invariant($"rel {dx:0.##} {dy:0.##}")); }
 
-        internal void Click(string button = "left") { Send("click " + Button(button)); }
+        public void Click(string button = "left") { Send("click " + Button(button)); }
 
-        internal void Down(string button = "left") { button = Button(button); Send("down " + button); lock (gate) heldButtons.Add(button); }
+        public void Down(string button = "left") { button = Button(button); Send("down " + button); lock (gate) heldButtons.Add(button); }
 
-        internal void Up(string button = "left") { button = Button(button); Send("up " + button); lock (gate) heldButtons.Remove(button); }
+        public void Up(string button = "left") { button = Button(button); Send("up " + button); lock (gate) heldButtons.Remove(button); }
 
-        internal void Wheel(int vertical, int horizontal = 0) { Send(FormattableString.Invariant($"wheel {vertical} {horizontal}")); }
+        public void Wheel(int vertical, int horizontal = 0) { Send(FormattableString.Invariant($"wheel {vertical} {horizontal}")); }
 
-        internal void KeyDown(string key) { Send("kdown " + Key(key)); lock (gate) heldKeys.Add(key); }
+        public void KeyDown(string key) { Send("kdown " + Key(key)); lock (gate) heldKeys.Add(key); }
 
-        internal void KeyUp(string key) { Send("kup " + Key(key)); lock (gate) heldKeys.Remove(key); }
+        public void KeyUp(string key) { Send("kup " + Key(key)); lock (gate) heldKeys.Remove(key); }
 
-        internal void Tap(string key) { Send("tap " + Key(key)); }
+        public void Tap(string key) { Send("tap " + Key(key)); }
 
-        internal void Chord(string chord)
+        public void Chord(string chord)
         {
             if (string.IsNullOrWhiteSpace(chord) || chord.Contains(' ', StringComparison.Ordinal)) throw new ArgumentException("A chord is keys joined with +, like CTRL+SHIFT+T.");
             Send("chord " + chord);
         }
 
-        internal void Type(string text)
+        public void Type(string text)
         {
             if (string.IsNullOrEmpty(text)) return;
             byte[] bytes = Encoding.UTF8.GetBytes(text);
@@ -144,7 +142,7 @@ namespace CapriDesktop
             Send("text " + bytes.Length, bytes);
         }
 
-        internal void Release()
+        public void Release()
         {
             try { Send("release"); }
             finally { lock (gate) { heldKeys.Clear(); heldButtons.Clear(); } }

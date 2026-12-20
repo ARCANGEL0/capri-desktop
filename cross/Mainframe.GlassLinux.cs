@@ -36,6 +36,7 @@ namespace CapriDesktop
             GlassToggle(games, "live_reactions", "Live reactions", "Her quick lines over your game, in a feed at its side.", delegate { return pet.ReactionsOn; }, delegate { return true; }, pet.SetReactions);
             GlassToggle(games, "gaming_mode", "Gaming Mode", "She watches your game and reacts when something happens. Needs Game comments on.", delegate { return pet.GamingWanted; }, delegate { return pet.CommentPace != Commentary.Off; }, delegate(bool on) { pet.GamingMode(on ? "on" : "off"); });
             GlassToggle(games, "fast_hands", "Fast hands in games", "Games she plays run on Claude Haiku, faster and cheaper, with a Claude key.", delegate { return Hands.SettingOn("fast_hands") == true; }, delegate { return true; }, delegate(bool on) { Hands.SetSetting("fast_hands", on); });
+            GlassToggle(GlassFind(made, "capri", "CAPRI"), "skydive", "Skydive desktop control", "When you ask, she drives your whole desktop like a person: her own mouse and keyboard, any app, your desktop's keybinds and menus. Touch your mouse or keyboard, or press Super+Shift+Esc, to take it back.", delegate { return Hands.SettingOn("skydive") == true; }, delegate { return true; }, delegate(bool on) { Hands.SetSetting("skydive", on); });
             GlassSection clipping = GlassFind(made, "clips", "CLIPS");
             GlassToggle(clipping, "save_big_moments", "Save big moments", "When she reacts to a clutch, a big win or a funny death, she saves the clip for you.", delegate { return Hands.SettingOn("save_big_moments") == true; }, delegate { return pet.ClipsOn; }, pet.SetClipMoments);
             GlassSection habits = GlassFind(made, "habits", "HABITS");
@@ -67,7 +68,7 @@ namespace CapriDesktop
             try
             {
                 List<GlassSection> made = frame.GlassSections();
-                foreach (string label in new[] { "Game comments", "Live reactions", "Gaming Mode", "Fast hands in games", "Save big moments", "Sit on windows", "Explore while away", "In full screen", "Perch frame rate", "Power saver", "Use her cursor", "Pat stroke", "Jealous of other AIs", "Close ChatGPT for me", "Watch-along context" })
+                foreach (string label in new[] { "Game comments", "Live reactions", "Gaming Mode", "Fast hands in games", "Skydive desktop control", "Save big moments", "Sit on windows", "Explore while away", "In full screen", "Perch frame rate", "Power saver", "Use her cursor", "Pat stroke", "Jealous of other AIs", "Close ChatGPT for me", "Watch-along context" })
                     if (!made.Exists(section => section.Rows.Exists(row => row.Label == label))) throw new Exception("Her Mainframe has no " + label + " row on Linux.");
             }
             finally { frame.Close(); }

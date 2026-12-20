@@ -1,9 +1,4 @@
 #define _GNU_SOURCE
-/* Bounded compositor-session injection. No capture, shell, clipboard or key logging.
- * Protocol declarations are reused from the previously qualified native fixtures.
- * The parent sends the payload first, verifies the live target after READY, then
- * sends G. SIGTERM/SIGINT are cleanup requests, never an unhandled held key.
- */
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon.h>
 #include <xcb/xcb.h>
@@ -43,8 +38,6 @@ static int read_byte(void) {
  }
  return -1;
 }
-/* Read-only X11 keyboard ownership. A separate process keeps a stalled server
- * outside Capri's UI/runtime; the parent also imposes a cancellable deadline. */
 static int x11_focus(int argc,char **argv) {
  if(argc!=3||!argv[2][0]||strspn(argv[2],"0123456789")!=strlen(argv[2]))return 2;
  errno=0;char *end;unsigned long target=strtoul(argv[2],&end,10);
@@ -86,7 +79,6 @@ int main(int argc,char **argv) {
  int mouse=!strcmp(argv[1],"click")||!strcmp(argv[1],"double_click")||!strcmp(argv[1],"drag")||!strcmp(argv[1],"scroll");
  if(!validation&&((mouse&&!pointer_manager)||(!mouse&&(!keyboard_manager||!seat))))return 5;
  unsigned char payload[8193];size_t size=0;int ch;
- /* Decimal size line, then exactly that many UTF-8 bytes. No secrets in argv. */
  char count[8];size_t ci=0;
  while((ch=read_byte())!='\n'){if(ch<'0'||ch>'9'||ci>=6)return 6;count[ci++]=(char)ch;}
  count[ci]=0;size=(size_t)strtoul(count,NULL,10);if(size>8192)return 6;

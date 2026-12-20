@@ -134,6 +134,17 @@ namespace CapriDesktop
                 Dispatcher.UIThread.Post(delegate { if (!quitting) Talk.Pill.Press(mode == "type" ? 1 : 2); });
                 return HuskJson.Map("ok", true);
             }
+            if (kind == "stop")
+            {
+                bool working = ComputerJobs.Active || SelfJobs.Active;
+                Dispatcher.UIThread.Post(delegate
+                {
+                    if (quitting) return;
+                    ComputerJobs.Stop();
+                    if (working) Talk.Answer("(stop)", "Stopped. Your mouse and keyboard are all yours.");
+                });
+                return HuskJson.Map("ok", true, "stopped", working);
+            }
             if (kind == "show")
             {
                 string target = HuskJson.Text(request, "target");
@@ -151,7 +162,7 @@ namespace CapriDesktop
             List<object> guards = new List<object>();
             foreach (string guard in companionGuards) guards.Add(guard);
             List<object> capabilities = new List<object>();
-            foreach (string capability in new[] { "state", "say", "hear", "reply", "react", "quiet", "guard", "ambient", "show", "talk", "tools" }) capabilities.Add(capability);
+            foreach (string capability in new[] { "state", "say", "hear", "reply", "react", "quiet", "guard", "ambient", "show", "talk", "tools", "stop" }) capabilities.Add(capability);
             return HuskJson.Map(
                 "ok", true,
                 "version", 1,

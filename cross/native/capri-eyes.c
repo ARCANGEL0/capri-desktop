@@ -1,10 +1,4 @@
 #define _GNU_SOURCE
-/* Her fast eyes: one ext-image-copy-capture session per output, kept for the whole
- * job, so a frame is a buffer copy instead of a new grim process. Read-only: no
- * input, no files. stdin lines:
- *   outputs                      -> OUTPUT <name> <width> <height> ... END
- *   frame <name> <maxdim> [x y w h]  -> FRAME <w> <h> then w*h*4 BGRA bytes, or ERR
- * Coordinates are buffer pixels of that output. stdin closing ends it. */
 #include <wayland-client.h>
 #include <sys/mman.h>
 #include <stdint.h>

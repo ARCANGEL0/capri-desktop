@@ -7,8 +7,6 @@ using SkiaSharp;
 
 namespace CapriDesktop
 {
-    // Her fast eyes: one long-lived capri-eyes helper keeps a screen-copy session per monitor, so a frame is a buffer
-    // copy instead of a grim process. Anything odd (no helper, a rotated output, an error) falls back to grim.
     internal static class NativeEyes
     {
         private static readonly object gate = new object();
@@ -29,7 +27,6 @@ namespace CapriDesktop
             return helper;
         }
 
-        // A frame of one output, in that output's buffer pixels, shrunk so its longest side fits within most.
         internal static SKBitmap Frame(string output, int x, int y, int width, int height, int most)
         {
             if (string.IsNullOrEmpty(output) || output.Contains(' ', StringComparison.Ordinal)) throw new ArgumentException("Bad output name.");
@@ -69,7 +66,6 @@ namespace CapriDesktop
             }
         }
 
-        // The stream is shared with the frame bytes, so the header is read byte by byte without a buffering reader.
         private static string ReadLine(Stream stream)
         {
             StringBuilder line = new StringBuilder();

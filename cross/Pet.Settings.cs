@@ -9,7 +9,7 @@ namespace CapriDesktop
         {
             "chimes", "chime_sent", "chime_heard", "chime_listening", "chime_volume", "chime_set",
             "clip_length", "clip_fps", "clip_resolution", "clip_bitrate", "clip_folder",
-            "listen_for_capri", "lite_mode", "voice_in_mic", "sit_on_windows", "fast_hands", "cursor"
+            "listen_for_capri", "lite_mode", "voice_in_mic", "sit_on_windows", "fast_hands", "cursor", "skydive"
         };
 
         private static readonly HashSet<string> linuxTools = new HashSet<string>();
@@ -24,6 +24,7 @@ namespace CapriDesktop
         {
             if (!OperatingSystem.IsLinux()) return;
             ComputerJobs.FastHands = delegate { return !Saved.SlowHands; };
+            ComputerJobs.Skydive = delegate { return Saved.Skydive; };
             DeskHands.Current = delegate { return Desk; };
             Avalonia.Threading.Dispatcher.UIThread.Post(WrapCursor);
             SetUpShortcuts();

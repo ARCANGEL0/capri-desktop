@@ -6,7 +6,7 @@ namespace CapriDesktop
 {
     internal sealed partial class Settings
     {
-        [DataMember] internal bool NoSitting, SlowHands, QuickHands;
+        [DataMember] internal bool NoSitting, SlowHands, QuickHands, Skydive;
     }
 
     internal sealed partial class Pet
@@ -49,6 +49,7 @@ namespace CapriDesktop
                 case "save_big_moments": return Saved.ClipMoments;
                 case "mic": return voiceChat ? !micMuted : (bool?)null;
                 case "fast_hands": return !Saved.SlowHands;
+                case "skydive": return Saved.Skydive;
                 case "cursor": return !Saved.QuickHands;
                 case "chaos_when_upset": return Saved.UpsetChaos;
                 default: return null;
@@ -70,6 +71,7 @@ namespace CapriDesktop
                 case "save_big_moments": SetClipMoments(on); break;
                 case "mic": SetMic(on); break;
                 case "fast_hands": Saved.SlowHands = !on; Save(); break;
+                case "skydive": Saved.Skydive = on; Save(); break;
                 case "cursor": Saved.QuickHands = !on; if (!on && herPointer != null) herPointer.Hide(); Save(); break;
                 case "chaos_when_upset": SetUpsetChaos(on); break;
                 case "close_other_ais":
@@ -111,7 +113,7 @@ namespace CapriDesktop
 
         internal void MoreSettingsChecks(List<string> checks)
         {
-            bool sits = Sitting, fast = SettingOn("fast_hands") == true, cursor = UsesCursor;
+            bool sits = Sitting, fast = SettingOn("fast_hands") == true, cursor = UsesCursor, sky = SettingOn("skydive") == true;
             try
             {
                 SetSetting("sit_on_windows", false);
@@ -121,9 +123,11 @@ namespace CapriDesktop
                 if ((SettingOn("fast_hands") == true) == fast || ComputerJobs.FastHands() == fast) throw new Exception("Fast hands didn't flip.");
                 SetSetting("cursor", !cursor);
                 if (UsesCursor == cursor) throw new Exception("Use her cursor didn't flip.");
+                SetSetting("skydive", !sky);
+                if ((SettingOn("skydive") == true) == sky || ComputerJobs.Skydive() == sky) throw new Exception("Skydive desktop control didn't flip.");
             }
-            finally { SetSitting(sits); Saved.SlowHands = !fast; Saved.QuickHands = !cursor; }
-            checks.Add("PASS Sit on windows, Fast hands in games and Use her cursor on Linux");
+            finally { SetSitting(sits); Saved.SlowHands = !fast; Saved.QuickHands = !cursor; Saved.Skydive = sky; }
+            checks.Add("PASS Sit on windows, Fast hands in games, Use her cursor and Skydive desktop control on Linux");
         }
     }
 }

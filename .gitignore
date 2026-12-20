@@ -9,4 +9,5 @@ node_modules/
 *.pyc
 cross/native/capri-input
 cross/native/capri-idle
+cross/native/capri-eyes
 worker/.codes-secret

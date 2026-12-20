@@ -1,8 +1,4 @@
 #define _GNU_SOURCE
-/* One long-lived pair of virtual devices for a whole job: absolute and relative
- * pointer motion, button and key holds, chords and text, one line command at a
- * time. Every command is answered with OK or ERR. Closing stdin, a signal, or two
- * seconds without a command while anything is held releases everything. */
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon.h>
 #include <linux/input-event-codes.h>
@@ -94,7 +90,6 @@ static void release_all(void) {
  while(key_count>0){uint32_t evdev=held_keys[--key_count];key_event(evdev,0);}
 }
 
-/* The super key held together with Escape ends a Hyprland session on many setups. */
 static int forbidden(uint32_t evdev) {
  if(evdev!=KEY_ESC)return 0;
  for(int i=0;i<key_count;i++)if(held_keys[i]==KEY_LEFTMETA||held_keys[i]==KEY_RIGHTMETA)return 1;

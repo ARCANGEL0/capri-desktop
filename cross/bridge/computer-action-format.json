@@ -35,7 +35,14 @@
           "read_skill",
           "wait",
           "done",
-          "ask"
+          "ask",
+          "move",
+          "key_down",
+          "key_up",
+          "hold",
+          "rel_move",
+          "sequence",
+          "shell"
         ]
       },
       "previous_effect": {
@@ -95,6 +102,67 @@
           "none",
           "same_process"
         ]
+      },
+      "target": {
+        "type": "integer"
+      },
+      "steps": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "move",
+                "click",
+                "double_click",
+                "down",
+                "up",
+                "key_down",
+                "key_up",
+                "press",
+                "hold",
+                "rel_move",
+                "scroll",
+                "type",
+                "wait"
+              ]
+            },
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "keys": {
+              "type": "string"
+            },
+            "button": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "integer"
+            },
+            "duration": {
+              "type": "integer"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "x",
+            "y",
+            "keys",
+            "button",
+            "amount",
+            "duration",
+            "text"
+          ],
+          "additionalProperties": false
+        }
       }
     },
     "required": [
@@ -115,7 +183,9 @@
       "duration",
       "amount",
       "round_result",
-      "transition"
+      "transition",
+      "target",
+      "steps"
     ],
     "additionalProperties": false
   }

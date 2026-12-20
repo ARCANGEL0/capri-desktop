@@ -30,6 +30,8 @@ namespace CapriDesktop
 
         internal static void Own() { lock (gate) ownAt = Stopwatch.GetTimestamp(); }
 
+        internal static double SinceOwn() { lock (gate) return ownAt == long.MinValue ? double.MaxValue : (Stopwatch.GetTimestamp() - ownAt) / (double)Stopwatch.Frequency; }
+
         internal static void Heard(string line, long now)
         {
             lock (gate)

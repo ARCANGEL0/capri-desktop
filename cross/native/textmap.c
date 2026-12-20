@@ -1,6 +1,4 @@
 #define _GNU_SOURCE
-/* A throwaway keymap with one keycode per distinct character, so any text types the
- * same whatever layout the desktop uses. */
 #include <stdio.h>
 #include <stdlib.h>
 #include "session.h"

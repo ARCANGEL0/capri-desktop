@@ -100,8 +100,6 @@ namespace CapriDesktop
             return new ComputerSnapshot(identity, snapshot.LayoutId, target, selected, snapshot.Pointer.X, snapshot.Pointer.Y, snapshot.ActiveAddress == picked.Address, desktop.FocusEpoch, snapshot.ObservationEpoch);
         }
 
-        // Explicit outputs are observations of that display, independent of the
-        // application focused elsewhere. A crop pins an exact window on that output.
         internal ComputerSnapshot Observe(string output = null, ComputerTarget target = null)
         {
             lifetime.ThrowIfCancellationRequested();
@@ -168,7 +166,6 @@ namespace CapriDesktop
             return new ComputerFrame { Source = after, Area = area, Png = png, Jpeg = encoded.ToArray(), Width = width, Height = height };
         }
 
-        // Her fast eyes for an unrotated output: the area in that output's buffer pixels, longest side within 2048 like grim.
         private static SKBitmap FastFrame(ComputerSnapshot source, ComputerRect area)
         {
             ComputerOutput output = source.Output;
@@ -184,7 +181,6 @@ namespace CapriDesktop
         internal static string[] CaptureArguments(ComputerSnapshot source, ComputerRect area, bool crop)
         {
             string geometry = area.X + "," + area.Y + " " + area.Width + "x" + area.Height;
-            // Downscale the complete logical area instead of dropping its right/bottom.
             double scale = Math.Min(source.Output.Scale, 2048.0 / Math.Max(area.Width, area.Height));
             return new[] { crop ? "-g" : "-o", crop ? geometry : source.Output.Name, "-s", scale.ToString(CultureInfo.InvariantCulture), "-t", "png", "-" };
         }
