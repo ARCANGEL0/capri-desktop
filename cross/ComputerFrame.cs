@@ -153,18 +153,32 @@ namespace CapriDesktop
             token.ThrowIfCancellationRequested();
             ComputerRect area = crop ? source.Target.Area.Intersect(source.Output.Area) : source.Output.Area;
             if (area.Width <= 0 || area.Height <= 0) throw new InvalidOperationException("The target is not visible on the selected output.");
-            byte[] png = ComputerProcess.Bytes("grim", CaptureArguments(source, area, true), token, 10000, 64 * 1024 * 1024);
+            SKBitmap fast = observation ? null : FastFrame(source, area);
+            byte[] png = fast == null ? ComputerProcess.Bytes("grim", CaptureArguments(source, area, true), token, 10000, 64 * 1024 * 1024) : null;
             token.ThrowIfCancellationRequested(); lifetime.ThrowIfCancellationRequested();
             ComputerSnapshot after = observation ? Observe(source.Output.Name, crop ? source.Target : null) : Snapshot(source.Output.Name);
             if (observation) SameObservation(source, after, crop);
             else ComputerJobs.Same(source, after, false);
-            using SKBitmap bitmap = SKBitmap.Decode(png);
+            using SKBitmap bitmap = fast ?? SKBitmap.Decode(png);
             if (bitmap == null || bitmap.Width < 1 || bitmap.Height < 1 || bitmap.Width > 2048 || bitmap.Height > 2048) throw new InvalidOperationException("grim returned an unreadable or oversized image.");
             int width = bitmap.Width, height = bitmap.Height;
             using SKImage image = SKImage.FromBitmap(bitmap);
             using SKData encoded = image.Encode(SKEncodedImageFormat.Jpeg, 90);
             token.ThrowIfCancellationRequested(); lifetime.ThrowIfCancellationRequested();
             return new ComputerFrame { Source = after, Area = area, Png = png, Jpeg = encoded.ToArray(), Width = width, Height = height };
+        }
+
+        // Her fast eyes for an unrotated output: the area in that output's buffer pixels, longest side within 2048 like grim.
+        private static SKBitmap FastFrame(ComputerSnapshot source, ComputerRect area)
+        {
+            ComputerOutput output = source.Output;
+            if (!NativeEyes.Available || output.Transform != 0 || output.Area.Width <= 0 || output.Area.Height <= 0) return null;
+            double sx = (double)output.PixelWidth / output.Area.Width, sy = (double)output.PixelHeight / output.Area.Height;
+            int x = (int)Math.Floor((area.X - output.Area.X) * sx), y = (int)Math.Floor((area.Y - output.Area.Y) * sy);
+            int w = Math.Min(output.PixelWidth - x, (int)Math.Ceiling(area.Width * sx)), h = Math.Min(output.PixelHeight - y, (int)Math.Ceiling(area.Height * sy));
+            if (x < 0 || y < 0 || w < 1 || h < 1) return null;
+            try { return NativeEyes.Frame(output.Name, x, y, w, h, 2048); }
+            catch (InvalidOperationException) { return null; }
         }
 
         internal static string[] CaptureArguments(ComputerSnapshot source, ComputerRect area, bool crop)

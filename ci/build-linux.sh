@@ -27,6 +27,7 @@ fi
 
 make -C "$root/cross/native"
 make -C "$root/cross/native" capri-idle
+make -C "$root/cross/native" capri-eyes
 dotnet publish "$root/cross/Capri.Cross.csproj" -c Release -r "$target" \
     --self-contained true -o "$output" -p:RestoreLockedMode=true \
     -p:NuGetLockFilePath="packages.$target.lock.json" \
@@ -34,6 +35,7 @@ dotnet publish "$root/cross/Capri.Cross.csproj" -c Release -r "$target" \
 python3 "$root/ci/copy-linux-notices.py" "$root/cross/obj/project.assets.json" "$output"
 install -Dm755 "$root/cross/native/capri-input" "$output/native/capri-input"
 install -Dm755 "$root/cross/native/capri-idle" "$output/native/capri-idle"
+install -Dm755 "$root/cross/native/capri-eyes" "$output/native/capri-eyes"
 install -Dm644 "$root/LICENSE.md" "$output/LICENSE.md"
 install -Dm644 "$root/THIRD-PARTY-NOTICES.md" "$output/THIRD-PARTY-NOTICES.md"
 install -Dm644 "$root/assets/fonts/OFL-ShareTechMono.txt" "$output/licenses/OFL-ShareTechMono.txt"
