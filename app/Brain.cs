@@ -2446,7 +2446,7 @@ namespace CapriDesktop
 
         internal static Func<Brain> Decider;
         private static readonly HashSet<string> goneModels = new HashSet<string>();
-        private static readonly Regex DecisionSmall = new Regex(@"(?i)(nano|mini|lite|flash|haiku|small|fast|bolt|omni|e2b|e4b|scout|(^|[-/:_])[1-9](\.\d)?b($|[-:_]))");
+        private static readonly Regex DecisionSmall = new Regex(@"(?i)(nano|mini|lite|flash|haiku|small|fast|bolt|omni|e2b|e4b|scout|(^|[-/:_])a?[1-9](\.\d)?b($|[-:_]))");
         private static readonly Regex DecisionFlagship = new Regex(@"(?i)(super|ultra|opus|sonnet|maverick|large|(^|[-/])pro($|[-.:])|-max\b|\b(70|72|90|120|235|405)b)");
 
         internal static void MarkGone(string kind, string model) { lock (goneModels) goneModels.Add(kind + "|" + model); }
