@@ -21,6 +21,7 @@
 #include <time.h>
 #include "virtual-pointer.h"
 #include "virtual-keyboard.h"
+#include "session.h"
 static struct zwlr_virtual_pointer_manager_v1 *pointer_manager;
 static struct zwp_virtual_keyboard_manager_v1 *keyboard_manager;
 static struct wl_seat *seat;
@@ -41,20 +42,6 @@ static int read_byte(void) {
   if(n>0){unsigned char b;return read(0,&b,1)==1?b:-1;}
  }
  return -1;
-}
-static uint32_t utf8(const unsigned char *s,size_t n,size_t *used) {
- uint32_t v;if(!n)return 0;
- if(s[0]<128){*used=1;return s[0];}
- int bytes;
- if((s[0]&0xe0)==0xc0)bytes=2;
- else if((s[0]&0xf0)==0xe0)bytes=3;
- else if((s[0]&0xf8)==0xf0)bytes=4;
- else return 0;
- if(n<(size_t)bytes)return 0;
- v=s[0]&((1u<<(7-bytes))-1);
- for(int i=1;i<bytes;i++){if((s[i]&0xc0)!=0x80)return 0;v=(v<<6)|(s[i]&0x3f);}
- if(v>0x10ffff||(v>=0xd800&&v<=0xdfff)||(bytes==2&&v<128)||(bytes==3&&v<2048)||(bytes==4&&v<65536))return 0;
- *used=(size_t)bytes;return v;
 }
 /* Read-only X11 keyboard ownership. A separate process keeps a stalled server
  * outside Capri's UI/runtime; the parent also imposes a cancellable deadline. */
@@ -93,7 +80,8 @@ int main(int argc,char **argv) {
   d=wl_display_connect(NULL);if(!d)return 3;
   struct wl_registry *r=wl_display_get_registry(d);const struct wl_registry_listener listener={global,gone};
   wl_registry_add_listener(r,&listener,NULL);if(wl_display_roundtrip(d)<0)return 4;
-  if(!strcmp(argv[1],"--probe")){printf("{\"virtual_pointer\":%s,\"virtual_keyboard\":%s}\n",pointer_manager?"true":"false",keyboard_manager&&seat?"true":"false");wl_display_disconnect(d);return 0;}
+  if(!strcmp(argv[1],"--probe")){printf("{\"virtual_pointer\":%s,\"virtual_keyboard\":%s,\"session\":true}\n",pointer_manager?"true":"false",keyboard_manager&&seat?"true":"false");wl_display_disconnect(d);return 0;}
+  if(!strcmp(argv[1],"--session")){int result=session(d,pointer_manager,keyboard_manager,seat,argc,argv,&stopped);wl_display_disconnect(d);return result;}
  }
  int mouse=!strcmp(argv[1],"click")||!strcmp(argv[1],"double_click")||!strcmp(argv[1],"drag")||!strcmp(argv[1],"scroll");
  if(!validation&&((mouse&&!pointer_manager)||(!mouse&&(!keyboard_manager||!seat))))return 5;
@@ -112,16 +100,9 @@ int main(int argc,char **argv) {
   if(!validation)k=zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(keyboard_manager,seat);
   ctx=xkb_context_new(XKB_CONTEXT_NO_FLAGS);
   if(!strcmp(argv[1],"text")||validation) {
-   for(size_t offset=0;offset<size;){size_t used=0;uint32_t cp=utf8(payload+offset,size-offset,&used);if(!cp||length>=512){error=7;goto cleanup;}offset+=used;
-    size_t i;for(i=0;i<unique_count&&unique[i]!=cp;i++);if(i==unique_count){if(unique_count>=240){error=7;goto cleanup;}unique[unique_count++]=cp;}codes[length++]=(uint32_t)i;
-   }
-   char keymap[48000];size_t at=0;
-   at+=(size_t)snprintf(keymap+at,sizeof(keymap)-at,"xkb_keymap { xkb_keycodes \"capri\" { minimum=8; maximum=255;");
-   for(size_t i=0;i<unique_count;i++)at+=(size_t)snprintf(keymap+at,sizeof(keymap)-at,"<K%03zu>=%zu;",i,i+8);
-   at+=(size_t)snprintf(keymap+at,sizeof(keymap)-at,"}; xkb_types \"capri\" { type \"ONE_LEVEL\" { modifiers=None; level_name[Level1]=\"Any\"; }; }; xkb_compatibility \"capri\" {}; xkb_symbols \"capri\" {");
-   for(size_t i=0;i<unique_count;i++)at+=(size_t)snprintf(keymap+at,sizeof(keymap)-at,"key <K%03zu> { type=\"ONE_LEVEL\", [ U%08X ] };",i,unique[i]);
-   snprintf(keymap+at,sizeof(keymap)-at,"}; };");
-   map=xkb_keymap_new_from_string(ctx,keymap,XKB_KEYMAP_FORMAT_TEXT_V1,XKB_KEYMAP_COMPILE_NO_FLAGS);
+   if(text_keymap(payload,size,codes,&length,unique,&unique_count)<0){error=7;goto cleanup;}
+   char *keymap=keymap_source(unique,unique_count);if(!keymap){error=8;goto cleanup;}
+   map=xkb_keymap_new_from_string(ctx,keymap,XKB_KEYMAP_FORMAT_TEXT_V1,XKB_KEYMAP_COMPILE_NO_FLAGS);free(keymap);
   } else if(!strcmp(argv[1],"key")) {
    map=xkb_keymap_new_from_names(ctx,NULL,XKB_KEYMAP_COMPILE_NO_FLAGS);
   } else {error=2;goto cleanup;}
