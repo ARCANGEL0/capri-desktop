@@ -191,6 +191,7 @@ namespace CapriDesktop
                 ShardChecks.Run(checks, Path.Combine(folder, "shard-checks"));
                 ReaderChecks.Run(pet, checks);
                 SkydiveChecks.Run(pet, checks);
+                DecisionChecks.Run(pet, checks);
                 NativeAccount.Checks(checks);
                 OfflineChecks();
                 FakeCrash.Checks(checks);

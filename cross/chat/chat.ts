@@ -44,8 +44,11 @@ const ICONW = 64, W = 400, HEADER = 48, ROWH = 50, ROW_GAP = 6, MAXROWS = 7, FOO
 const H = HEADER + MAXROWS * (ROWH + ROW_GAP) + FOOTER_H + 8
 const TOTALW = ICONW + W
 const FOOTER_Y = HEADER + MAXROWS * (ROWH + ROW_GAP) + 6
-const INPUT_Y = FOOTER_Y - 38, INPUT_H = 28
-const VISIBLE_H = INPUT_Y - 8 - HEADER
+const INPUT_LINE = 18, INPUT_MOST = 4
+let inputRows: string[] = [""]
+const inputY = () => FOOTER_Y - 38 - (inputRows.length - 1) * INPUT_LINE
+const inputH = () => 28 + (inputRows.length - 1) * INPUT_LINE
+const visibleH = () => inputY() - 8 - HEADER
 const MARGIN_L = 30, MARGIN_T = 170
 const plane = makePlane({ w: TOTALW, h: H, yaw: -16, pitch: 5, roll: 1, focal: 1600, dist: 1600, pad: 26 })
 const clamp = (n: number) => Math.max(0, Math.min(1, n))
@@ -121,7 +124,7 @@ const layoutOf = (l: Line) => {
 }
 
 const contentHeight = () => lines.reduce((sum, l) => sum + layoutOf(l).fh + ROW_GAP, 0)
-const maxOffset = () => Math.max(0, contentHeight() - VISIBLE_H)
+const maxOffset = () => Math.max(0, contentHeight() - visibleH())
 const clampScroll = () => { scrollOffset = Math.max(0, Math.min(maxOffset(), scrollOffset)); stick = scrollOffset >= maxOffset() - 1 }
 
 const drawDataCorruption = (ctx: any, pa: number) => {
@@ -202,7 +205,7 @@ const drawRows = (ctx: any, pa: number) => {
     const now = Date.now()
     if (stick) scrollOffset = maxOffset()
     ctx.save()
-    trace(ctx, plane, [[ICONW + 12, HEADER - 2], [ICONW + W - 2, HEADER - 2], [ICONW + W - 2, INPUT_Y - 6], [ICONW + 12, INPUT_Y - 6]])
+    trace(ctx, plane, [[ICONW + 12, HEADER - 2], [ICONW + W - 2, HEADER - 2], [ICONW + W - 2, inputY() - 6], [ICONW + 12, inputY() - 6]])
     ctx.clip()
     if (!link() && !waiting) tiltText(ctx, plane, ICONW + 22, HEADER + 26, S.offline, MONO, 11, GREY, 0.5 * pa)
     let acc = 0, shownRow = 0
@@ -210,7 +213,7 @@ const drawRows = (ctx: any, pa: number) => {
         const { fw, fh, rows } = layoutOf(l)
         const my = HEADER + acc - scrollOffset
         acc += fh + ROW_GAP
-        if (my + fh < HEADER || my > INPUT_Y) return
+        if (my + fh < HEADER || my > inputY()) return
         const rowIntro = clamp((animProg - 0.25 - shownRow++ * 0.05) / 0.2) * (l.born ? clamp((now - l.born) / 60) : 1)
         const ma = clamp(rowIntro) * pa
         if (ma <= 0.01) return
@@ -235,34 +238,67 @@ const drawRows = (ctx: any, pa: number) => {
     })
     ctx.restore()
     const contentH = contentHeight()
-    if (contentH > VISIBLE_H) {
-        const sbX = ICONW + W - 6, sbTop = HEADER + 4, sbH = VISIBLE_H - 8
-        const thumbH = Math.max(8, sbH * (VISIBLE_H / contentH))
-        const thumbTop = sbTop + (scrollOffset / (contentH - VISIBLE_H)) * (sbH - thumbH)
+    const seen = visibleH()
+    if (contentH > seen) {
+        const sbX = ICONW + W - 6, sbTop = HEADER + 4, sbH = seen - 8
+        const thumbH = Math.max(8, sbH * (seen / contentH))
+        const thumbTop = sbTop + (scrollOffset / (contentH - seen)) * (sbH - thumbH)
         fillQuad(ctx, plane, sbX, sbTop, sbX + 2, sbTop + sbH, NEON.dimred, 0.3 * pa)
         fillQuad(ctx, plane, sbX, thumbTop, sbX + 2, thumbTop + thumbH, NEON.overlay, 0.9 * pa)
     }
 }
 
+const INPUT_X0 = ICONW + 120, INPUT_X1 = ICONW + W - 46, INPUT_ROOM = INPUT_X1 - INPUT_X0 - 24
+
+const wrapDraft = (ctx: any, text: string): string[] => {
+    if (!text) return [""]
+    const rows: string[] = []
+    let line = ""
+    for (const word of text.split(" ")) {
+        const next = line ? line + " " + word : word
+        if (widthOf(ctx, next, PLAY, 14) <= INPUT_ROOM) { line = next; continue }
+        if (line) rows.push(line)
+        line = word
+        while (line.length > 1 && widthOf(ctx, line, PLAY, 14) > INPUT_ROOM) {
+            let cut = line.length - 1
+            while (cut > 1 && widthOf(ctx, line.slice(0, cut), PLAY, 14) > INPUT_ROOM) cut--
+            rows.push(line.slice(0, cut))
+            line = line.slice(cut)
+        }
+    }
+    rows.push(line)
+    return rows
+}
+
+const layoutInput = (ctx: any) => {
+    const rows = wrapDraft(ctx, draft)
+    const before = inputRows.length
+    inputRows = rows.length > INPUT_MOST ? rows.slice(rows.length - INPUT_MOST) : rows
+    if (inputRows.length !== before && stick) scrollOffset = maxOffset()
+}
+
 const drawInput = (ctx: any, fA: number) => {
-    const x0 = ICONW + 120, x1 = ICONW + W - 46, y0 = INPUT_Y, y1 = INPUT_Y + INPUT_H, bv = 8
+    const x0 = INPUT_X0, x1 = INPUT_X1, y0 = inputY(), y1 = y0 + inputH(), bv = 8
     const A = NEON.amber
     const pts: [number, number][] = [[x0, y0], [x1 - bv, y0], [x1, y0 + bv], [x1, y1], [x0 + bv, y1], [x0, y1 - bv]]
-    trace(ctx, plane, pts); ctx.setSourceRGBA(A[0] / 255, A[1] / 255, A[2] / 255, 0.08 * fA); ctx.fill()
-    trace(ctx, plane, pts); ctx.setSourceRGBA(A[0] / 255, A[1] / 255, A[2] / 255, 0.85 * fA); ctx.setLineWidth(1); ctx.stroke()
-    const room = x1 - x0 - 24
-    if (!draft) tiltText(ctx, plane, x0 + 10, y0 + 19, S.hint, PLAY, fitSize(ctx, S.hint, PLAY, 13, room), GREY, 0.7 * fA)
-    let shown = draft
-    while (shown.length > 1 && widthOf(ctx, shown, PLAY, 14) > room) shown = shown.slice(1)
-    if (draft) tiltText(ctx, plane, x0 + 10, y0 + 19, shown, PLAY, 14, NEON.white, 0.95 * fA)
-    if (Math.floor(Date.now() / 500) % 2 === 0) {
-        const cx = x0 + 10 + (draft ? widthOf(ctx, shown, PLAY, 14) : 0) + 2
-        fillQuad(ctx, plane, cx, y0 + 7, cx + 2, y1 - 7, A, 0.9 * fA)
+    for (const [width, alpha] of [[9, 0.05], [5, 0.1], [2.5, 0.22]]) {
+        trace(ctx, plane, pts); ctx.setSourceRGBA(A[0] / 255, A[1] / 255, A[2] / 255, alpha * fA); ctx.setLineWidth(width); ctx.stroke()
     }
-    const kx = ICONW + W - 38, L = NEON.notiflbl
-    keycap(ctx, kx, y0 + 2, "", fA)
-    strokePath(ctx, plane, [[kx + 17, y0 + 8], [kx + 17, y0 + 15], [kx + 7, y0 + 15]], L, 0.95 * fA, 1.4)
-    strokePath(ctx, plane, [[kx + 10, y0 + 12], [kx + 7, y0 + 15], [kx + 10, y0 + 18]], L, 0.95 * fA, 1.4)
+    trace(ctx, plane, pts); ctx.setSourceRGBA(A[0] / 255, A[1] / 255, A[2] / 255, 0.14 * fA); ctx.fill()
+    trace(ctx, plane, pts); ctx.setSourceRGBA(A[0] / 255, A[1] / 255, A[2] / 255, 0.95 * fA); ctx.setLineWidth(1.1); ctx.stroke()
+    if (!draft) tiltText(ctx, plane, x0 + 10, y0 + 19, S.hint, PLAY, fitSize(ctx, S.hint, PLAY, 13, INPUT_ROOM), GREY, 0.7 * fA)
+    else inputRows.forEach((row, i) => tiltText(ctx, plane, x0 + 10, y0 + 19 + i * INPUT_LINE, row, PLAY, 14, A, 0.98 * fA, { glow: 0.5, bloom: 0.35 }))
+    if (Math.floor(Date.now() / 500) % 2 === 0) {
+        const last = inputRows[inputRows.length - 1] ?? ""
+        const cx = x0 + 10 + (draft ? widthOf(ctx, last, PLAY, 14) : 0) + 2
+        const cy = y0 + (inputRows.length - 1) * INPUT_LINE
+        fillQuad(ctx, plane, cx - 1, cy + 5, cx + 3, y1 - 5, A, 0.25 * fA)
+        fillQuad(ctx, plane, cx, cy + 7, cx + 2, y1 - 7, A, 0.95 * fA)
+    }
+    const kx = ICONW + W - 38, ky = y1 - 26, L = NEON.notiflbl
+    keycap(ctx, kx, ky, "", fA)
+    strokePath(ctx, plane, [[kx + 17, ky + 6], [kx + 17, ky + 13], [kx + 7, ky + 13]], L, 0.95 * fA, 1.4)
+    strokePath(ctx, plane, [[kx + 10, ky + 10], [kx + 7, ky + 13], [kx + 10, ky + 16]], L, 0.95 * fA, 1.4)
 }
 
 const draw = (ctx: any) => {
@@ -294,6 +330,7 @@ const draw = (ctx: any) => {
         strokePath(ctx, plane, [[titleBarEnd + 4, barY + 0.5], [ICONW + W - 8, barY + 0.5]], NEON.overlay, 0.4 * labelA, 1.2)
     }
     drawDataCorruption(ctx, pa)
+    layoutInput(ctx)
     drawRows(ctx, pa)
     const fA = clamp((animProg - 0.30) * 5) * pa
     if (fA > 0.01) {
@@ -404,8 +441,8 @@ const onKey = (e: any) => {
     if (k === Gdk.KEY_Escape) { toggleChat(); return true }
     if (k === Gdk.KEY_Return || k === Gdk.KEY_KP_Enter) { send(); return true }
     if (k === Gdk.KEY_BackSpace) { draft = ctrl ? draft.replace(/\S*\s*$/, "") : [...draft].slice(0, -1).join(""); kick(); return true }
-    if (k === Gdk.KEY_Page_Up || k === Gdk.KEY_Up) { scrollOffset -= k === Gdk.KEY_Up ? 40 : VISIBLE_H * 0.8; clampScroll(); kick(); return true }
-    if (k === Gdk.KEY_Page_Down || k === Gdk.KEY_Down) { scrollOffset += k === Gdk.KEY_Down ? 40 : VISIBLE_H * 0.8; clampScroll(); kick(); return true }
+    if (k === Gdk.KEY_Page_Up || k === Gdk.KEY_Up) { scrollOffset -= k === Gdk.KEY_Up ? 40 : visibleH() * 0.8; clampScroll(); kick(); return true }
+    if (k === Gdk.KEY_Page_Down || k === Gdk.KEY_Down) { scrollOffset += k === Gdk.KEY_Down ? 40 : visibleH() * 0.8; clampScroll(); kick(); return true }
     if (ctrl && (k === Gdk.KEY_v || k === Gdk.KEY_V)) {
         execAsync(["wl-paste", "-n"]).catch(() => execAsync(["xclip", "-o", "-selection", "clipboard"])).then((s) => { draft = (draft + String(s ?? "").replace(/\s+/g, " ")).slice(0, 2000); kick() }).catch(() => {})
         return true

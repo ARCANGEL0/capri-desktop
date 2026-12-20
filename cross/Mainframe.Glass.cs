@@ -509,6 +509,15 @@ namespace CapriDesktop
             GlassRow brain = GlassAct(section, "brain_change", "Change her brain", "act", changeBrain, GlassMain(changeBrain), delegate { return brainKind.Text; }, "Change");
             brain.Text = delegate { return brainName.Text; };
             brain.Note = delegate { return brainNote.Text; };
+            GlassRow decision = new GlassRow { Id = GlassId("decision_change"), Label = "Decision model", Kind = "act", Hint = "The fast seeing brain for her screen turns and tool picks. Chat stays on her main brain." };
+            decision.Value = delegate { return pet.DecisionKindLabel; };
+            decision.Text = delegate { return pet.DecisionName; };
+            decision.Note = delegate { return pet.DecisionNote; };
+            decision.Button = delegate { return "Change"; };
+            decision.Busy = delegate { return pet.DecisionBusy; };
+            decision.Press = OpenDecision;
+            section.Rows.Add(decision);
+            GlassToggle(section, "games_decide", "Games use the Decision model", "Games need more thinking than clicks, so they stay on her main brain unless this is on.", delegate { return pet.Saved.GamesDecide; }, delegate { return true; }, pet.SetGamesDecide);
             GlassPicker(section, "model", "Brain model", models, GlassMain(models));
             GlassAct(section, "brain_refresh", "Refresh models", "act", refresh, GlassMain(refresh), delegate { return brainNote.Text; });
             GlassAct(section, "brain_setup", "Set up her brain", "act", setup, GlassMain(setup)).Note = delegate { return brainNote.Text; };

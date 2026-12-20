@@ -33,8 +33,6 @@ namespace CapriDesktop
         }
     }
 
-    // The mods directory in its own window, like Windows' (app/MainframeModsWindow.cs): three cards across and two down, each
-    // with its preview, Download, View and rating. Installing goes through her Mods page, so its list, status and updates follow.
     internal sealed class ModsWindow : MainframeWindow
     {
         internal const int Wide = 744, Tall = 782, Across = 3, Down = 2, Cards = Across * Down, CardWide = 222, CardStep = 233, CardTop = 140, CardTall = 284;
@@ -76,7 +74,6 @@ namespace CapriDesktop
             Button("", Wide - 54, 20, 26, 22, Close).Glyph = 2;
             Label("Every mod is checked for malware before it goes up. Code mods and plug-ins still ask before they run.", 28, 52, 688, 16, MainframeTheme.Faint, 34.0 / 3);
             search = Put(Page, new NeonEntry("Search name, author or description"), 28, 74, 270, 26, "Search the mods directory");
-            // Typing and Enter go through Program.Guard like the buttons, so a bug behind a box is written down instead of ending her.
             search.Box.TextChanged += delegate { Program.Guard(delegate { first = 0; FillDirectory(); }); };
             for (int i = 0; i < kinds.Length; i++)
             {
@@ -189,7 +186,6 @@ namespace CapriDesktop
                     listings = found; first = 0;
                     Say(trouble ?? problem ?? (listings.Count == 0 ? "No mods in the directory yet." : "Pick a mod to download."));
                     FillDirectory();
-                    // Marks the cards of installed mods with a newer copy, without saying anything on her Mods page.
                     if (found != null && found.Count > 0) frame.LookForUpdates(listings);
                 });
             });
@@ -197,7 +193,6 @@ namespace CapriDesktop
 
         internal void PickKind(int choice) { kind = choice; first = 0; FillDirectory(); }
         internal void PickSort(int choice) { order = choice; first = 0; FillDirectory(); }
-        // Avalonia raises TextChanged after the new text renders, so a search from here fills the cards at once.
         internal void Search(string words) { search.Box.Text = words; first = 0; FillDirectory(); }
         internal void NextPage() { first += Cards; FillDirectory(); }
         internal string TitleOf(int card) { return titles[card].IsVisible ? titles[card].Text : null; }
@@ -265,7 +260,6 @@ namespace CapriDesktop
 
         private void LoadPreview(ModListing mod)
         {
-            // Fast paging must not queue every page's image downloads and decodes at once.
             if (fetching.Count >= Cards || failed.Contains(mod.PreviewSha) || !fetching.Add(mod.PreviewSha)) return;
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -279,7 +273,6 @@ namespace CapriDesktop
                     if (made == null) failed.Add(mod.PreviewSha);
                     else pictures[mod.PreviewSha] = made;
                     FillDirectory();
-                    // Paging through many mods used to keep every decoded preview until this window closed.
                     foreach (string key in new List<string>(pictures.Keys))
                     {
                         if (pictures.Count <= Cards * 2) break;
@@ -318,7 +311,6 @@ namespace CapriDesktop
                     {
                         if (closed) return;
                         if (problem != null) Say(problem);
-                        // An update isn't a new download, so only installs and reinstalls are counted.
                         else if (waiting != null) { frame.UpdateMod(file, mod.Id); Say(frame.ModStatusText); }
                         else if (frame.ImportMod(file))
                         {
@@ -333,7 +325,6 @@ namespace CapriDesktop
             });
         }
 
-        // One mod's README at a time, over the mods window, and viewing another mod swaps it.
         internal void View(int card)
         {
             if (closed || first + card >= shown.Count) return;
@@ -404,8 +395,6 @@ namespace CapriDesktop
             return Avalonia.Automation.AutomationProperties.GetName(control) ?? (control as NeonCaption == null ? control.GetType().Name : ((NeonCaption)control).Text);
         }
     }
-    // View on a mods window card, like Windows (issue #221): the mod's name, author and kind over the first few useful lines of
-    // its README, or its description when it has none or GitHub doesn't answer in time. Learn more opens its folder on GitHub.
     internal sealed class ReadmeWindow : MainframeWindow
     {
         internal const int Wide = 520, Tall = 376;
@@ -442,7 +431,6 @@ namespace CapriDesktop
             return Put(Page, new NeonCaption { Text = text, Ink = ink ?? MainframeTheme.Faint, Size = size, Bold = bold, Ellipsis = true }, x, y, width, height);
         }
 
-        // A README read earlier this session, or a mod without one, shows straight away.
         private void Read()
         {
             List<string> kept = ModDirectory.ReadmeKept(listing);
@@ -1058,7 +1046,7 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed class MainframeSheet : MainframeWindow
+    internal sealed partial class MainframeSheet : MainframeWindow
     {
         private readonly Pet pet;
         private readonly List<Action> readers = new List<Action>();
@@ -1067,16 +1055,15 @@ namespace CapriDesktop
         private readonly double wide;
         internal readonly Dictionary<string, Control> Rows = new Dictionary<string, Control>();
 
-        // Windows names a sheet's window and its neon heading separately ("Capri spend" / "SPEND >"); most cross sheets pass one, Spend both.
         internal MainframeSheet(Pet owner, string title, string kind, string caption = null) : base(title)
         {
             pet = owner;
-            wide = kind == "layers" || kind == "brain" ? 760 : kind == "vault" ? 520 : 380;
-            if (kind == "brain") { Steered = true; FitsScreen = true; }
+            wide = kind == "layers" || kind == "brain" || kind == "decision" ? 760 : kind == "vault" ? 520 : 380;
+            if (kind == "brain" || kind == "decision") { Steered = true; FitsScreen = true; }
             ShowInTaskbar = false;
             Put(Page, new NeonCaption { Text = caption ?? title, Size = 20, Bold = true, Display = true }, 24, 15, 288, 29);
             var close = Button("", (int)wide - 50, 20, 26, 22, Close); close.Glyph = 2;
-            double height = kind == "server" ? Server() : kind == "brain" ? BrainSheet() : kind == "provider" ? Provider() : kind == "layers" ? Layers() : kind == "vault" ? Vault() : kind == "thinking" ? ThinkingExtra() : kind == "uninstall" ? Uninstalling() : kind == "spend" ? Spent() : SecurityRows();
+            double height = kind == "server" ? Server() : kind == "brain" ? BrainSheet() : kind == "decision" ? DecisionSheet() : kind == "provider" ? Provider() : kind == "layers" ? Layers() : kind == "vault" ? Vault() : kind == "thinking" ? ThinkingExtra() : kind == "uninstall" ? Uninstalling() : kind == "spend" ? Spent() : SecurityRows();
             Opened += (_, _) => { Fit(wide, height, Pet.FrameSize(pet.Saved.MainframeSize) == 0 ? 1 : pet.Saved.MainframeSize / 100.0); Sync(); status.Start(); };
             pet.SettingsChanged += Sync;
             status.Tick += (_, _) => Program.Guard(Sync);
@@ -1769,7 +1756,6 @@ namespace CapriDesktop
             foreach (var entry in new[] { name, address, key }) entry.Box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Program.Guard(() => connectAction()); } };
             return 378;
         }
-        // Extra request JSON for the brain she's on, merged into each request it sends.
         private double ThinkingExtra()
         {
             Caption("One JSON object, added to every request this brain sends.", 28, 52, 328, 18, MainframeTheme.Faint, 34.0 / 3);

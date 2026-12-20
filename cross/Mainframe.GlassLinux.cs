@@ -68,7 +68,7 @@ namespace CapriDesktop
             try
             {
                 List<GlassSection> made = frame.GlassSections();
-                foreach (string label in new[] { "Game comments", "Live reactions", "Gaming Mode", "Fast hands in games", "Skydive desktop control", "Save big moments", "Sit on windows", "Explore while away", "In full screen", "Perch frame rate", "Power saver", "Use her cursor", "Pat stroke", "Jealous of other AIs", "Close ChatGPT for me", "Watch-along context" })
+                foreach (string label in new[] { "Game comments", "Live reactions", "Gaming Mode", "Fast hands in games", "Skydive desktop control", "Decision model", "Games use the Decision model", "Save big moments", "Sit on windows", "Explore while away", "In full screen", "Perch frame rate", "Power saver", "Use her cursor", "Pat stroke", "Jealous of other AIs", "Close ChatGPT for me", "Watch-along context" })
                     if (!made.Exists(section => section.Rows.Exists(row => row.Label == label))) throw new Exception("Her Mainframe has no " + label + " row on Linux.");
             }
             finally { frame.Close(); }

@@ -1055,11 +1055,15 @@ namespace CapriDesktop
                 string model = remote != null ? remote.Model : Brain.Model;
                 if (Saved.NoAi || string.IsNullOrEmpty(model)) return "";
                 string desk = !Plugins.IsOn("cybershell") ? "" :
-                    "\nYou are the agent of this Cyberarch desktop, not a chatbot. When they ask for anything on the computer, do it yourself with the mod tool's cybershell tools, several calls in a row if needed, and check the result instead of explaining how. " +
+                    "\nYou are the agent of this Cyberarch desktop, not a chatbot. When they ask for anything on the computer, do it yourself with the mod tool's cybershell tools" + (ComputerJobs.Skydive() && ComputerJobs.Supported ? " or use_computer" : "") + ", several calls in a row if needed, and check the result instead of explaining how. " +
                     "Music player or radio means cybershell_shell with action radio, never Spotify or a website. Volume, wifi, bluetooth, notifications, screenshot, record, lock and the other shell widgets go through cybershell_shell too. " +
                     "Windows and workspaces: cybershell_windows, cybershell_focus, cybershell_go_workspace, cybershell_move_window, cybershell_close. Coding agents like Claude, Codex, OpenCode, Cline, Ghost and dsh: cybershell_sessions, then cybershell_send_to_session. " +
                     "Possess a window with cybershell_possess before you type into it. Commands, services, logs, packages and files: cybershell_run, cybershell_service, cybershell_journal, cybershell_packages and the file tools.";
-                return "\nRight now your brain is the model " + model + (remote != null ? " from " + remote.Company : " on this computer") + ". If they ask which model you are, say exactly that. Anything earlier in this chat about another model was from before a switch." + desk;
+                string dive = !ComputerJobs.Skydive() || !ComputerJobs.Supported ? "" :
+                    "\nSkydive is on: use_computer drives their whole desktop with a real mouse and keyboard, like a person, the Cyberarch shell's own modals and settings included. " +
+                    "When they ask you to change or do something you'd do by hand on screen, like Cyberarch's language, theme, colours or wallpaper, picking a Wi-Fi network, a setting inside an app, or to take over, call use_computer once with their words and let it open, scroll, click and check every step. " +
+                    "Never change those through commands, system files, locale tools or sudo: Cyberarch's language is the LANGUAGE setting at the bottom of its Theme Settings, not the system locale.";
+                return "\nRight now your brain is the model " + model + (remote != null ? " from " + remote.Company : " on this computer") + ". If they ask which model you are, say exactly that. Anything earlier in this chat about another model was from before a switch." + desk + dive;
             };
             if (Program.Smoke == null) Sfx.Out = Limbs.Sound;
             if (Program.Smoke == null)

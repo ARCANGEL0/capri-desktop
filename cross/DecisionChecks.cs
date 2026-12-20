@@ -1,0 +1,110 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+
+namespace CapriDesktop
+{
+    internal static class DecisionChecks
+    {
+        private static int FreePort()
+        {
+            TcpListener probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            return port;
+        }
+
+        internal static void Run(Pet pet, List<string> checks)
+        {
+            foreach ((string kind, string id, bool sees) in new[]
+            {
+                ("nvidia", "openai/gpt-oss-20b", false), ("nvidia", "nvidia/nemotron-3.5-bolt-e4b", true), ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b", true),
+                ("anthropic", "claude-haiku-5-5", true), ("openai", "gpt-5.5-nano", true), ("openai", "gpt-realtime-2", false),
+                ("google", "gemini-3-flash-lite", true), ("google", "gemini-embedding-2", false), ("deepseek", "deepseek-flash", false),
+            })
+                if (Brain.SeesModel(kind, id) != sees) throw new Exception("The Decision picker read " + kind + " " + id + " as " + (sees ? "blind" : "seeing") + ".");
+            checks.Add("PASS the Decision picker knows which models of each provider can see");
+
+            Func<string, string[], string> listed = (kind, ids) => string.Join(",", Brain.DecisionModels(kind, ids).ToArray());
+            string nvidia = listed("nvidia", new[] { "nvidia/nemotron-3.5-super-vl-120b-a12b", "openai/gpt-oss-20b", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "nvidia/nemotron-3.5-bolt-e4b" });
+            string google = listed("google", new[] { "gemini-3-pro", "gemini-3-flash", "gemini-3-flash-lite", "gemini-embedding-2" });
+            string claude = listed("anthropic", new[] { "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5" });
+            string openai = listed("openai", new[] { "gpt-5.5", "gpt-5.5-mini", "gpt-5.5-nano" });
+            if (nvidia != "nvidia/nemotron-3.5-bolt-e4b,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning" || google != "gemini-3-flash-lite,gemini-3-flash" || claude != "claude-haiku-5-5" || openai != "gpt-5.5-nano,gpt-5.5-mini")
+                throw new Exception("The Decision picker listed the wrong small models: " + nvidia + " | " + google + " | " + claude + " | " + openai);
+            Brain.MarkGone("nvidia", "nvidia/check-gone-omni");
+            if (listed("nvidia", new[] { "nvidia/check-gone-omni", "nvidia/check-live-omni" }) != "nvidia/check-live-omni") throw new Exception("A model that answered Gone stayed on the Decision list.");
+            checks.Add("PASS the Decision picker only lists each provider's small seeing models, fastest first, never flagships or models that answered Gone");
+
+            int port = FreePort();
+            HttpListener server = new HttpListener();
+            server.Prefixes.Add("http://127.0.0.1:" + port + "/");
+            server.Start();
+            List<string> asked = new List<string>();
+            Thread serving = new Thread(delegate()
+            {
+                while (server.IsListening)
+                {
+                    HttpListenerContext context;
+                    try { context = server.GetContext(); }
+                    catch (Exception) { return; }
+                    string body;
+                    using (StreamReader reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)) body = reader.ReadToEnd();
+                    string model = body.Contains("check-down") ? "down" : body.Contains("check-also-down") ? "also" : body.Contains("check-up") ? "up" : "main";
+                    lock (asked) asked.Add(model);
+                    bool down = model == "down" || model == "also";
+                    string said = model == "main" ? "main" : "red";
+                    string reply = down ? "{\"error\":{\"message\":\"content safety screening is temporarily unavailable\"}}"
+                        : body.Contains("\"stream\":true") ? "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"" + said + "\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                        : "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"" + said + "\"},\"finish_reason\":\"stop\"}]}";
+                    byte[] bytes = Encoding.UTF8.GetBytes(reply);
+                    context.Response.StatusCode = down ? 503 : 200;
+                    context.Response.ContentType = !down && body.Contains("\"stream\":true") ? "text/event-stream" : "application/json";
+                    try { context.Response.OutputStream.Write(bytes, 0, bytes.Length); context.Response.Close(); }
+                    catch (Exception) { }
+                }
+            }) { IsBackground = true };
+            serving.Start();
+            string nvidiaWas = Brain.Nvidia;
+            try
+            {
+                Brain.Nvidia = "http://127.0.0.1:" + port + "/v1";
+                Func<string, Brain> cloud = model => new Brain { Remote = new Cloud("nvapi-decision-check", model), Model = model };
+                DecisionSight sight = new DecisionSight(cloud("nvidia/check-main-vl"), cloud("nvidia/check-down-omni")) { Catalog = key => new List<string> { "nvidia/check-down-omni", "nvidia/check-up-omni" } };
+                string first = sight.See(Pet.DecisionProbe(), "Look.", "What colour?", 40);
+                if (first != "red" || sight.OnMain || sight.Current.Model != "nvidia/check-up-omni") throw new Exception("A Decision model that answered 503 didn't hop to the next small seeing model: " + first + " / " + sight.Current.Model);
+                sight = new DecisionSight(cloud("nvidia/check-main-vl"), cloud("nvidia/check-down-omni")) { Catalog = key => new List<string> { "nvidia/check-down-omni", "nvidia/check-also-down-omni" } };
+                string second = sight.See(Pet.DecisionProbe(), "Look.", "What colour?", 40);
+                if (second != "main" || !sight.OnMain) throw new Exception("A Decision model with nowhere to hop didn't fall back to her main brain: " + second);
+                checks.Add("PASS a Decision model that stops answering hops to the provider's next small seeing model, then to her main brain");
+            }
+            finally
+            {
+                Brain.Nvidia = nvidiaWas;
+                server.Stop();
+                server.Close();
+            }
+
+            string kindWas = pet.Saved.DecisionProvider, modelWas = pet.Saved.DecisionModel;
+            bool gamesWas = pet.Saved.GamesDecide;
+            try
+            {
+                pet.SetDecision("main", null);
+                if (pet.DecisionBrain() != null || pet.DecisionKindLabel != "SAME AS MAIN" || Brain.Decider == null || Brain.Decider() != null) throw new Exception("Same as Main still built a Decision brain.");
+                pet.SetDecision("nvidia", "nvidia/nemotron-3.5-bolt-e4b");
+                if (pet.Saved.DecisionProvider != "nvidia" || pet.Saved.DecisionModel != "nvidia/nemotron-3.5-bolt-e4b") throw new Exception("The Decision model wasn't kept.");
+                Brain built = pet.DecisionBrain();
+                if (pet.ReadProviderKey("nvidia") == null ? built != null : built?.Remote?.Model != "nvidia/nemotron-3.5-bolt-e4b") throw new Exception("The Decision brain didn't follow its saved provider and key.");
+                pet.SetGamesDecide(!gamesWas);
+                if (pet.Saved.GamesDecide == gamesWas || ComputerJobs.GamesDecide() == gamesWas) throw new Exception("Games use the Decision model didn't flip.");
+            }
+            finally { pet.Saved.DecisionProvider = kindWas; pet.Saved.DecisionModel = modelWas; pet.Saved.GamesDecide = gamesWas; pet.Save(); }
+            checks.Add("PASS the Decision model setting keeps its provider, model and games switch, and Same as Main builds none");
+        }
+    }
+}

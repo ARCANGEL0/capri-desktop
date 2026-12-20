@@ -655,7 +655,7 @@ namespace CapriDesktop
         internal static string Google = "https://generativelanguage.googleapis.com/v1beta/openai";
         internal static string OpenRouter = "https://openrouter.ai/api/v1";
         internal static string OpenCode = "https://opencode.ai/inference/go";
-        private static readonly string[] NvidiaPicks = { "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-bolt-e4b", "openai/gpt-oss-20b", "meta/llama-3.2-11b-vision-instruct" };
+        private static readonly string[] NvidiaPicks = { "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-bolt-e4b", "openai/gpt-oss-20b" };
         private static readonly string[] NvidiaRecommended = { "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning" };
         internal const string Recommended = " · recommended";
         private static readonly string[] NvidiaDead = { "google/gemma-4-31b-it", "deepseek-ai/deepseek-v4.1-flash", "z-ai/glm-5.3", "z-ai/glm-5.3-flash", "moonshotai/kimi-k2.6", "google/gemma-3-12b-it", "meta/llama-3.2-90b-vision-instruct" };
@@ -2444,9 +2444,62 @@ namespace CapriDesktop
             return error is BrainException && (error.Message == Gone || error.Message == Down || error.Message == Busy || error.Message == BusyWatching || error.Message == TooBig || error.Message.StartsWith(DailyStart, StringComparison.Ordinal) || error.Message.StartsWith(DailyLimitStart, StringComparison.Ordinal));
         }
 
+        internal static Func<Brain> Decider;
+        private static readonly HashSet<string> goneModels = new HashSet<string>();
+        private static readonly Regex DecisionSmall = new Regex(@"(?i)(nano|mini|lite|flash|haiku|small|fast|bolt|omni|e2b|e4b|scout|(^|[-/:_])[1-9](\.\d)?b($|[-:_]))");
+        private static readonly Regex DecisionFlagship = new Regex(@"(?i)(super|ultra|opus|sonnet|maverick|large|(^|[-/])pro($|[-.:])|-max\b|\b(70|72|90|120|235|405)b)");
+
+        internal static void MarkGone(string kind, string model) { lock (goneModels) goneModels.Add(kind + "|" + model); }
+        internal static bool IsGone(string kind, string model) { lock (goneModels) return goneModels.Contains(kind + "|" + model); }
+
+        internal static bool SeesModel(string kind, string model)
+        {
+            string id = model ?? "";
+            if (id.Length == 0) return false;
+            switch (kind)
+            {
+                case "nvidia": return NvidiaSees(id);
+                case "openrouter": case "xai": case "opencode": return Images(Listed(kind, id));
+                case "google": return id.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) && !Regex.IsMatch(id, @"(?i)(tts|embedding|aqa|image-generation|live|native-audio)");
+                case "anthropic": return id.StartsWith("claude-", StringComparison.OrdinalIgnoreCase);
+                case "openai": return Regex.IsMatch(id, @"(?i)^(gpt-4o|gpt-4\.1|gpt-[5-9]|o[3-9])") && !Regex.IsMatch(id, @"(?i)(audio|realtime|tts|search|transcribe|image|codex)");
+                case "kimi": return Regex.IsMatch(id, @"(?i)(k2\.[5-9]|vision|-vl)");
+            }
+            return false;
+        }
+
+        internal static int DecisionRank(string model)
+        {
+            string id = model ?? "";
+            int rank = Regex.IsMatch(id, @"(?i)(-nano($|[:.])|lite|e2b|bolt|haiku)") ? 0 : Regex.IsMatch(id, @"(?i)(mini|flash|e4b|fast|scout)") ? 1 : Regex.IsMatch(id, @"(?i)(omni|small)") ? 2 : 3;
+            return rank * 2 + (id.EndsWith(":free", StringComparison.Ordinal) ? 0 : 1);
+        }
+
+        internal static List<string> DecisionModels(string kind, IEnumerable<string> catalog)
+        {
+            List<string> picked = new List<string>();
+            if (catalog == null) return picked;
+            foreach (string id in catalog)
+                if (!string.IsNullOrEmpty(id) && !picked.Contains(id) && SeesModel(kind, id) && DecisionSmall.IsMatch(id) && !DecisionFlagship.IsMatch(id) && !IsGone(kind, id)) picked.Add(id);
+            List<string> order = new List<string>(picked);
+            picked.Sort(delegate(string a, string b) { int by = DecisionRank(a).CompareTo(DecisionRank(b)); return by != 0 ? by : order.IndexOf(a).CompareTo(order.IndexOf(b)); });
+            return picked;
+        }
+
+#if CROSS
+        internal Brain ForkDecision()
+        {
+            Func<Brain> decide = Decider;
+            Brain chosen = decide == null ? null : decide();
+            return chosen ?? ForkVision();
+        }
+#endif
+
+        internal static bool NvidiaSees(string id) { return Regex.IsMatch(id ?? "", @"(?i)(-vl(-|\b)|vision|omni|vila|multimodal|neva|nemotron-3\.5-bolt|gemma-[34]|llama-4|kimi-k2\.[5-9])"); }
+
         internal static string Next(string current, List<string> models, ICollection<string> skip)
         {
-            foreach (string id in NvidiaPicks) if (id != current && !skip.Contains(id) && (models == null || models.Contains(id))) return id;
+            foreach (string id in new List<string>(NvidiaPicks) { "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning" }) if (id != current && NvidiaSees(id) && !skip.Contains(id) && (models == null || models.Contains(id))) return id;
             return null;
         }
 
@@ -2673,9 +2726,6 @@ namespace CapriDesktop
             string secondThought = followUps ? Replies.Instruction : "";
             string steady = Character + (Cues ? Cueing : "") + secondThought + WrittenDown();
             callContext = CallSession.Tools + callContext;
-            // What changes every turn, the time, what she saw lately and the call's newest lines, goes in a note at the start of their
-            // message. Her system prompt then stays the same from one message to the next, so a brain on their PC reuses it instead of
-            // reading it all again (Mirit0, #226).
             string heard = string.IsNullOrEmpty(callLines) ? "" : "\n" + callLines;
             string turn = ForYou(Now() + Seen() + Gap() + heard + NightCity.Turn() + CapriCare.BrainTurn());
             string heartNote = act != null && !fileChat && OnThisPc ? Hands.LocalHeart : "";
@@ -2777,12 +2827,9 @@ namespace CapriDesktop
                 calls.Add(new KeyValuePair<string, ToolArguments>("remember", new ToolArguments { Text = input }));
             else if (act != null && Hands.Heard(request, out direct, out directArgs, true) && !(picture && direct == "look_at_screen") && (!planning || Hands.Instant(direct, directArgs, request)) && (rest == null || kit.Unable(direct, directArgs) == null))
             {
-                // Keep the same action and SECURITY path. These unambiguous commands can use
-                // the actual result, including a refusal or approval request, without a model rewrite.
                 directResult = planning && (direct == "app_window" && directArgs.Action == "close"
                     || direct == "power" || direct == "remind" || direct == "open_app");
                 if (directResult) unable = kit.Unable(direct, directArgs);
-                // "Remember that" saves what they said just before, unless that was a question or one of her own glances.
                 if (direct == "remember" && directArgs.Action != "forget" && Hands.Back(request))
                 {
                     if (previousPicture && before.Length == 0) directArgs.Text = "";
@@ -3386,8 +3433,6 @@ namespace CapriDesktop
         }
 #endif
 
-        // A scheduled check gets only its task and bounded public evidence. Never share a
-        // chat, tools, alternate brain, streamed reply or cancellation ticket with it.
         internal string AssessAlert(string system, string user, System.Threading.CancellationToken stop)
         {
             string model = Model;
@@ -3410,7 +3455,6 @@ namespace CapriDesktop
             }
         }
 
-        // One small call on a brain of its own, so talking to her doesn't cancel it.
         internal string Aside(string system, string user, int limit, bool job = false)
         {
             string model = Model;
@@ -3550,8 +3594,17 @@ namespace CapriDesktop
             return null;
         }
 
+        private bool deciding;
+
         private Brain Thrifty(bool pictures, bool tools)
         {
+            Func<Brain> decide = Decider;
+            Brain decision = deciding || decide == null ? null : decide();
+            if (decision != null && (!pictures || decision.TakesPictures) && (!tools || HasTools(decision.Remote)))
+            {
+                decision.Act = Act; decision.Kit = Kit; decision.CloudWait = CloudWait; decision.deciding = true;
+                return decision;
+            }
 #if CROSS
             if (Provider != null) return null;
 #endif
@@ -3569,6 +3622,10 @@ namespace CapriDesktop
             Brain thrifty = Thrifty(pictures, tools);
             if (thrifty == null) return ask(this);
             try { return ask(thrifty); }
+            catch (BrainException error) when (thrifty.deciding)
+            {
+                Log("decision", -1, (thrifty.Remote == null ? thrifty.Model : thrifty.Remote.Kind + " " + thrifty.Model) + " couldn't pick (" + Redacted(error.Detail ?? error.Message) + "), used " + (Remote == null ? Model : Remote.Model));
+            }
             catch (BrainException error)
             {
                 if (error.RetryAt != default(DateTime)) Waits(error);
@@ -5628,7 +5685,6 @@ namespace CapriDesktop
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
             HttpWebRequest request = (HttpWebRequest)NetGate.Open(url, url == Codes || url.StartsWith(Codes + "/", StringComparison.OrdinalIgnoreCase) ? "codes" : "brain");
-            // Cancelled before it's sent: nothing goes out, and its caller gets the usual cancelled request it already handles.
 #if CROSS
             if (Off && !Probing) { TurnAway(url); request.Abort(); }
 #else

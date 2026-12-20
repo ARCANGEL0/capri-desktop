@@ -633,7 +633,7 @@ namespace CapriDesktop
                 byte[] buffer = new byte[4096];
                 int count;
                 while (reply.Length < most && (count = socket.Receive(buffer)) > 0) reply.Write(buffer, 0, count);
-                return Encoding.UTF8.GetString(reply.ToArray());
+                return Encoding.UTF8.GetString(reply.ToArray()).TrimEnd('\u0004', '\n', '\r', ' ');
             }
             catch (Exception) { return null; }
         }

@@ -52,8 +52,8 @@ namespace CapriDesktop
         private static readonly GlassFont fSmall = new GlassFont(GlassFace.Title, 700, 10, 0.12f, 10, true);
         private static readonly GlassFont fAdv = new GlassFont(GlassFace.Rajdhani, 700, 9, 0.16f, 11, true);
 
-        private static readonly string[] BrainRows = { "brain_refresh", "spend", "brain_setup", "model" };
-        private static readonly string[] CardRows = { "brain_change", "voice_mode", "custom_voice_setup", "voice_guide" };
+        private static readonly string[] BrainRows = { "brain_refresh", "spend", "brain_setup", "model", "games_decide" };
+        private static readonly string[] CardRows = { "brain_change", "decision_change", "voice_mode", "custom_voice_setup", "voice_guide" };
 
         private View view = View.Index;
         private GlassSection open;
@@ -929,8 +929,8 @@ namespace CapriDesktop
                 if (Array.IndexOf(CardRows, row.Id) >= 0 || !row.Shown()) continue;
                 if (Array.IndexOf(BrainRows, row.Id) >= 0) brain.Add(row); else voice.Add(row);
             }
-            GlassRow brainChange = Pick(by, "brain_change"), voiceCards = Pick(by, "voice_mode");
-            int nb = brainChange != null ? 1 : 0, nv = voiceCards == null ? 0 : voiceCards.Options().Length;
+            GlassRow brainChange = Pick(by, "brain_change"), decisionChange = Pick(by, "decision_change"), voiceCards = Pick(by, "voice_mode");
+            int nb = (brainChange != null ? 1 : 0) + (decisionChange != null ? 1 : 0), nv = voiceCards == null ? 0 : voiceCards.Options().Length;
             float h = 6 + 26 + 8 + nb * 46 + 6 + brain.Count * RowH + 12 + 26 + 8 + nv * 42 + voice.Count * RowH + 12;
             RectangleF box = SetupScrollBox();
             float width = h > box.Height ? box.Width - 12 : box.Width;
@@ -939,7 +939,7 @@ namespace CapriDesktop
             int index = 0;
             bool up = BeginUp(ui, now, GlassMoves.RowDelay(index));
             ui.G.Text("BRAIN", fSub, Red, new RectangleF(0, y + 4, 120, 18), GlassAlign.Left, 1, false);
-            ui.G.Text("Pick one. Only one brain runs at a time.", fNote, Mute, new RectangleF(150, y + 7, width - 150, 12), GlassAlign.Right, 1, false);
+            ui.G.Text("Main talks. Decision clicks, fast.", fNote, Mute, new RectangleF(150, y + 7, width - 150, 12), GlassAlign.Right, 1, false);
             EndUp(ui, up);
             y += 34;
             if (brainChange != null)
@@ -947,11 +947,22 @@ namespace CapriDesktop
                 bool cardUp = BeginUp(ui, now, GlassMoves.RowDelay(index++));
                 RectangleF card = new RectangleF(0, y, width, 40);
                 string cap = brainChange.Value();
-                string cardName = string.IsNullOrEmpty(cap) ? "LOCAL" : cap.ToUpperInvariant();
+                string cardName = "MAIN · " + (string.IsNullOrEmpty(cap) ? "LOCAL" : cap.ToUpperInvariant());
                 string cardAbout = CardAbout(cap, brainChange.Text(), brainChange.Note());
                 float cbw = Math.Max(56, Wide(ui, "CHANGE", fSmall) + 18 + 6);
                 if (ui.BrainCard("set.card.brain_change", card, cardName, cardAbout, "", true, cbw + 8)) PressRow(brainChange, -1);
                 if (ui.Button("set.card.brain_change.btn", new RectangleF(width - 10 - cbw, y + 8, cbw, 24), "CHANGE", GlassButton.KSmall)) PressRow(brainChange, -1);
+                EndUp(ui, cardUp);
+                y += 46;
+            }
+            if (decisionChange != null)
+            {
+                bool cardUp = BeginUp(ui, now, GlassMoves.RowDelay(index++));
+                RectangleF card = new RectangleF(0, y, width, 40);
+                string about = CardAbout("", decisionChange.Text(), decisionChange.Note());
+                float cbw = Math.Max(56, Wide(ui, "CHANGE", fSmall) + 18 + 6);
+                if (ui.BrainCard("set.card.decision_change", card, "DECISION · " + decisionChange.Value(), about, "", true, cbw + 8)) PressRow(decisionChange, -1);
+                if (ui.Button("set.card.decision_change.btn", new RectangleF(width - 10 - cbw, y + 8, cbw, 24), "CHANGE", GlassButton.KSmall)) PressRow(decisionChange, -1);
                 EndUp(ui, cardUp);
                 y += 46;
             }

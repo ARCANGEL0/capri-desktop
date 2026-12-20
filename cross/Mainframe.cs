@@ -34,7 +34,6 @@ namespace CapriDesktop
         private Control keyed;
         private readonly HashSet<Key> keysHeld = new HashSet<Key>();
         protected bool Steered;
-        // Sheets whose buttons sit at the bottom shrink to fit a small screen, like Windows' sheets, instead of scrolling them off.
         protected bool FitsScreen;
         private sealed class Stop
         {
@@ -76,8 +75,6 @@ namespace CapriDesktop
             var surface = new Grid(); surface.Children.Add(plate); surface.Children.Add(headerPlate); surface.Children.Add(rim); Content = surface;
             header.PointerPressed += (_, e) => Program.Guard(() => { if (e.GetCurrentPoint(header).Properties.IsLeftButtonPressed && (e.Source == header || e.Source is NeonCaption)) BeginMoveDrag(e); });
             Scroll.ScrollChanged += (_, _) => { plate.Scroll = Scroll.Offset.Y / Zoom; plate.View = Scroll.Viewport.Height / Zoom; rim.InvalidateVisual(); };
-            // Her buttons, switches, sliders and pickers go through Program.Guard by themselves (MainframeTheme), and the window's
-            // own scrolling, keys, dragging and boxes do here, so a bug in Mainframe is written down instead of ending her.
             AddHandler(PointerWheelChangedEvent, (_, e) =>
             {
                 e.Handled = true;
@@ -91,7 +88,6 @@ namespace CapriDesktop
             glide.Tick += (_, _) => Program.Guard(() =>
             {
                 double t = Math.Min(1, clock.Elapsed.TotalMilliseconds / 180), eased = 1 - Math.Pow(1 - t, 3);
-                // A glide that fails still ends, so its timer can't spin forever.
                 try { Scroll.Offset = from + (to - from) * eased; }
                 finally { if (t >= 1) glide.Stop(); }
             });
@@ -274,7 +270,6 @@ namespace CapriDesktop
         }
         internal void HoldRow(Control control) { Hold(control); }
 
-        // Keep the same native header controls reachable while the long Linux settings page scrolls.
         protected void PinHeader(Control control)
         {
             Page.Children.Remove(control); header.Children.Add(control); headerPlate.IsVisible = true;
@@ -324,15 +319,11 @@ namespace CapriDesktop
             plate.View = Scroll.Viewport.Height / Zoom; rim.InvalidateVisual();
         }
 
-        // A trackpad swipe up carries a little sideways drift too, so both directions move the page; dropping the up and down
-        // whenever there was any sideways left her stuck at the bottom on a Mac. Shift turns a plain wheel sideways.
         internal static Vector Wheel(Vector delta, KeyModifiers keys)
         {
             if ((keys & KeyModifiers.Shift) != 0 && delta.X == 0) return new Vector(delta.Y, 0);
             return delta;
         }
-        // A trackpad sends many small fractional steps and already eases them itself, momentum included, so they move the page
-        // as they come; gliding each one again made every swipe start and end slowly. A mouse wheel's whole notches still glide.
         internal static bool Precise(Vector delta)
         {
             return delta.X != Math.Round(delta.X) || delta.Y != Math.Round(delta.Y);
@@ -352,8 +343,6 @@ namespace CapriDesktop
         internal void SavePicture(string path)
         {
             Top(); UpdateLayout();
-            // Linux's window manager can still be catching up on a new size, so the picture lays her out at the size she asked for
-            // and leaves the window to lay out again at its own.
             var surface = (Control)Content; var size = new Size(Width, Height); var clip = surface.Clip;
             surface.Clip = MainframeTheme.Cut(new Rect(size), 16 * Zoom, 6 * Zoom, 16 * Zoom, 6 * Zoom);
             surface.Measure(size); surface.Arrange(new Rect(size));
@@ -385,7 +374,6 @@ namespace CapriDesktop
         private readonly List<Window> sheets = new List<Window>();
         internal RemoteSheet Remote { get; private set; }
         private readonly DispatcherTimer status = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        // Support's heart beats twice every 7 seconds while her main page shows, and its rim lights with it (Lachy, 4 Nov).
         private const double BeatMs = 7000;
         private readonly DispatcherTimer heartbeat = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         private readonly Stopwatch beatClock = Stopwatch.StartNew();
@@ -426,7 +414,6 @@ namespace CapriDesktop
         private static readonly int[] Recalls = { 8, 16, 32 };
         private static readonly int[][] FoldedLeft = { new[] { 232, 428 }, new[] { 478, 488 }, new[] { 804, 1100 }, new[] { 1200, 1281 }, new[] { 1392, 1444 }, new[] { 1444, 1472 } };
         private static readonly int[][] FoldedRight = { new[] { 166, 194 }, new[] { 426, 782 }, new[] { 1038, 1431 }, new[] { 1625, 2028 } };
-        // Her ears and Open ears folder, under Typing mode on Mac and Linux. Simple Settings folds them with the rest of VOICE.
         private static readonly int[] EarsBand = { 428, 648 };
         private static readonly int[] ChimeBand = { 648, 804 };
         private static bool HearsHere => OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
@@ -475,9 +462,6 @@ namespace CapriDesktop
             pet = owner;
             Steered = true;
             Caption("MAINFRAME", 24, 15, 120, 29, MainframeTheme.Rose, 64.0 / 3, true, true);
-            // Kelv's Hyprland changes: a minimized Mainframe has no taskbar there to come back from, so it gets only Close,
-            // and Super+C closes it the way Hyprland folk expect. Super is Meta here; on a Mac Meta is Cmd and Cmd+C is copy,
-            // so this stays on Hyprland.
             bool hyprland = OperatingSystem.IsLinux() && HyprlandDesktop.Current != null;
             if (!hyprland)
             {
@@ -490,7 +474,6 @@ namespace CapriDesktop
             MainframeTips.Explain(close, "Close");
             if (hyprland) KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.C && e.KeyModifiers == KeyModifiers.Meta) { e.Handled = true; Program.Guard(Shut); } };
             more = Key("Settings", 146, 20, 84, 22, () => { if (modded) ShowMods(false); else ShowSettings(!paged); }); more.Accent = MainframeTheme.Cyan; more.Loud = true;
-            // Mods sits right beside Settings in her title bar, as on Windows (Lachy, 4 Nov: "I like mods better next to settings").
             modsKey = Key("Mods", 234, 20, 56, 22, () => ShowMods(!modded));
             foreach (Item item in items) item.Page = -1;
             Section("BRAIN", 0, 58);
@@ -547,7 +530,6 @@ namespace CapriDesktop
             voiceNote = Caption("", 28, 499, 244, 22, MainframeTheme.Faint); voiceNote.Ellipsis = true;
             var voiceTest = Key("Test voice", 280, 499, 76, 22, () => { if (Program.Smoke == null) pet.HearStyle(); });
             items[items.Count - 1].When = () => pet.MainframeVoiceMode != 0;
-            // The hearing line sits under her voice rows, like Windows' under VOICE, and her name listening waits below it.
             hearingNote = Caption("", 28, 524, 328, 20, MainframeTheme.Faint); hearingNote.Ellipsis = true;
             var hearingTip = new TextBlock { MaxWidth = 332, TextWrapping = TextWrapping.Wrap, Text = HearingStatus.Tip };
             ToolTip.SetTip(hearingNote, hearingTip);
@@ -574,9 +556,7 @@ namespace CapriDesktop
             Section("CAPRI", 0, 540);
             remoteKey = Key("Remote", 100, 539, 88, 18, OpenRemote);
             AutomationProperties.SetName(remoteKey, "Capri Remote: chat with her from your phone");
-            // Her version sits where Mods was, beside Support, now Mods is up by Settings.
             build = Caption("v" + ForkUpdater.Shown(), 196, 539, 66, 18, MainframeTheme.Faint, 34.0 / 3); build.Align = TextAlignment.Right;
-            // Shorter than a band's other keys and level with CAPRI, so its lit rim stays off the band's teal rule (Lachy, 4 Nov).
             support = Key("Support", 268, 539, 88, 18, () => { if (Program.Smoke == null) Pet.Browse("https://ko-fi.com/lachysdev"); });
             support.Heart = true;
             showHide = Key("Hide Capri", 28, 562, 104, 28, pet.MainframeToggleHidden);
@@ -586,7 +566,6 @@ namespace CapriDesktop
             Key("Help", 186, 606, 62, 28, () => { if (Program.Smoke == null) Pet.Browse(Pet.HelpPage); });
             Key("Quit Capri", 256, 606, 100, 28, pet.Quit).Accent = MainframeTheme.Hot;
             updateNote = Caption("", 28, 644, 328, 18, MainframeTheme.Faint, 34.0 / 3); updateNote.Ellipsis = true;
-            // Resources and Spend sit under her update note as on Windows' main page.
             var resourcesKey = Key("Resources", 28, 674, 112, 20, OpenResources); resourcesKey.Chevron = true;
             AutomationProperties.SetName(resourcesKey, "Resources: what's using your CPU, RAM and GPU, Capri's parts apart from other programs");
             resourcesLine = Caption("", 148, 674, 208, 18, MainframeTheme.Faint, 34.0 / 3); resourcesLine.Align = TextAlignment.Right; resourcesLine.Ellipsis = true;
@@ -615,7 +594,6 @@ namespace CapriDesktop
             Section("YOU", 0, 58);
             var personality = Add(new NeonPicker(), 72, 55, 106, 20, "Her personality");
             personality.Check = false;
-            // Match the released row's explicit fallback for narrower native text.
             personality.Ellipsis = true;
             personality.Options(new[] { "Edit personality.md", "Reset to default" }); personality.Text = "Her personality";
             personality.Changed += i => { if (i == 0) pet.OpenPersonality(); else pet.ResetPersonality(); personality.Text = "Her personality"; };
@@ -654,7 +632,6 @@ namespace CapriDesktop
             var typingMode = Picker("Typing mode", 184, 403, 172, () => pet.Saved.Typing, pet.SetTypingMode); typingMode.Height = 22; typingMode.Options(new[] { "Auto", "On", "Off" });
             if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
             {
-                // Her ears are the speech models in her ears folder, plus the STT providers from Cyberspace G2.
                 Named("STT provider", 0, 428);
                 NeonPicker ears = null;
                 ears = Picker("STT provider", 184, 431, 172, () =>
@@ -942,7 +919,6 @@ namespace CapriDesktop
             if (swell == support.Swell && beat == support.Beat) return;
             support.Swell = swell; support.Beat = beat; support.InvalidateVisual();
         }
-        // Where Support is in its beat: two quick swells of the heart, the rim lit across both, then rest.
         internal static void Pulse(double ms, out double swell, out double beat)
         {
             double t = ms % BeatMs / BeatMs;
@@ -1146,7 +1122,6 @@ namespace CapriDesktop
                 double x = item.X, y = item.Y;
                 bool show = item.Page == -1 || item.Page == (paged ? 1 : modded ? 2 : 0);
                 if (item.Page == -1 && (control == minimize || control == close)) x += paged ? 380 : 0;
-                // Settings' own Advanced Settings key takes Mods' place by Back, so Mods waits off that page, as on Windows.
                 if (control == modsKey) show &= !paged;
                 if (item.Page == 1 && control != advanced)
                 {
@@ -1158,7 +1133,6 @@ namespace CapriDesktop
                     int[][] missing = right ? MissingRight : MissingLeft;
                     if (!right && inputSetup) missing = new[] { new[] { 428, 808 }, new[] { 832, 860 }, new[] { 916, 944 }, new[] { 1070, 1100 }, new[] { 1200, 1281 }, new[] { 1310, 1474 }, new[] { 1502, 1802 } };
                     if (!right && !inputSetup && anchor >= 1014 && anchor < 1070) show = false;
-                    // Her ears rows sit at the top of the left gap, so on Mac and Linux the gap starts below them.
                     if (!right && HearsHere) missing = Array.ConvertAll(missing, band => band[0] == EarsBand[0] ? new[] { ChimeBand[1], band[1] } : band);
                     y = Lift(anchor, missing, folded, simple) - (control is NeonHead ? 5 : 0);
                     if (!right && anchor >= 110 && control != answers && control != answersLabel) y += 28;
@@ -1176,8 +1150,6 @@ namespace CapriDesktop
                         y += shift;
                         if (!OperatingSystem.IsLinux() && item.Y >= 256) y -= 24;
                         if (item.Y >= 499) y -= 117 + fold;
-                        // A section control starts five pixels above its authored band.
-                        // Move CAPRI's heading with its rows past the hearing line and the name controls.
                         if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && control != nameListeningNote && control != nameToggle &&
                             control != hearingNote && control != hearingFixes[0] && control != hearingFixes[1] &&
                             (item.Y >= 539 || control is NeonHead band && band.Text == "CAPRI")) y += 124;
@@ -1352,6 +1324,7 @@ namespace CapriDesktop
             }
             else { BrainSheetWindow.WindowState = WindowState.Normal; BrainSheetWindow.Activate(); }
         }
+        internal void OpenDecision() { ShowSheet(new MainframeSheet(pet, "Decision model", "decision", "DECISION MODEL")); }
         internal void OpenThinkingExtra() { ShowSheet(new MainframeSheet(pet, "EXTRA REQUEST JSON", "thinking")); }
         internal void OpenLayers() { ShowSheet(new MainframeSheet(pet, "VOICE LAYERS", "layers")); }
         internal void OpenSecurity() { ShowSheet(new MainframeSheet(pet, "SECURITY", "security")); }
