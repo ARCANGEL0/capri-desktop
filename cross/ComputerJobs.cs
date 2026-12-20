@@ -506,9 +506,10 @@ namespace CapriDesktop
                 if (sky)
                 {
                     job.Account ??= Account(); job.Permissions ??= Security.Saved;
+                    ArchComputer desk = new ArchComputer(desktop, cancel.Token, true);
                     SkydiveRunner diver = new SkydiveRunner
                     {
-                        Desktop = new ArchComputer(desktop, cancel.Token, true), Account = Account,
+                        Desktop = desk, Observe = () => desk.Observe(), Grab = desk.CaptureDesk, Account = Account,
                         Think = (jpeg, system, instruction) => vision.See(jpeg, Brain.Persona + system, instruction, 1200),
                         Hands = source => SkydiveDesk.Open(desktop, source, cancel.Token),
                         Elements = SkydiveDesk.Elements, Surfaces = () => SkydiveDesk.Surfaces(desktop), Shell = SkydiveDesk.Shell, Handbook = SkydiveDesk.Handbook,

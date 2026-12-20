@@ -24,6 +24,7 @@ namespace CapriDesktop
                 string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE"))) return null;
             return new HyprlandDesktop(new HyprlandIpc(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"), Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE")));
         });
+        internal const string ActionChanged = "Desktop changed during observation; obtain a fresh action snapshot.";
         internal static HyprlandDesktop Current => current.Value;
 
         private readonly IHyprlandTransport transport;
@@ -167,7 +168,7 @@ namespace CapriDesktop
                 if (!observation)
                 {
                     if (revision != Interlocked.Read(ref epoch))
-                        throw new InvalidOperationException("Desktop changed during observation; obtain a fresh action snapshot.");
+                        throw new InvalidOperationException(ActionChanged);
                     Volatile.Write(ref snapshot, result);
                 }
                 Volatile.Write(ref connectionError, locked ? "The desktop session is locked." : null);

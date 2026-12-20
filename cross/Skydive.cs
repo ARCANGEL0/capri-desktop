@@ -61,6 +61,8 @@ namespace CapriDesktop
         internal Action<ComputerSnapshot, CancellationToken> Settle = delegate(ComputerSnapshot source, CancellationToken token) { if (token.WaitHandle.WaitOne(150)) token.ThrowIfCancellationRequested(); };
         internal Func<Action, IDisposable> WatchTakeover = delegate { return null; };
         internal Action Announce = delegate { };
+        internal Func<ComputerSnapshot> Observe;
+        internal Func<ComputerSnapshot, CancellationToken, ComputerFrame> Grab;
         internal int MostSteps = Budget;
 
         internal static readonly Regex Terminal = new Regex(@"(?i)(^|[.\-_])(kitty|alacritty|foot|wezterm|konsole|terminal|xterm|urxvt|rio|ghostty)([.\-_]|$)");
@@ -85,13 +87,18 @@ namespace CapriDesktop
             if (Security.Saved != job.Permissions) throw new InvalidOperationException("Your Security settings changed, so I stopped.");
         }
 
+        internal static bool Churn(Exception error)
+        {
+            return error is HyprlandObservationChangedException || error is ComputerObservationChangedException || error is InvalidOperationException && error.Message == HyprlandDesktop.ActionChanged;
+        }
+
         internal ComputerSnapshot Look(CancellationToken token)
         {
             for (int attempt = 0; ; attempt++)
             {
                 token.ThrowIfCancellationRequested();
-                try { return Desktop.Snapshot(); }
-                catch (Exception error) when (attempt < 3 && (error is HyprlandObservationChangedException || error is ComputerObservationChangedException))
+                try { return Observe != null ? Observe() : Desktop.Snapshot(); }
+                catch (Exception error) when (attempt < 8 && Churn(error))
                 {
                     if (token.WaitHandle.WaitOne(60)) token.ThrowIfCancellationRequested();
                 }
@@ -199,11 +206,11 @@ namespace CapriDesktop
                 {
                     Chores.Hidden(true);
                     signed = Chores.SignHidden(true);
-                    ComputerFrame frame = Desktop.Capture(source, false, token);
+                    ComputerFrame frame = Grab != null ? Grab(source, token) : Desktop.Capture(source, false, token);
                     if (frame.Jpeg == null || frame.Jpeg.Length == 0) throw new InvalidOperationException("No readable image was captured.");
                     return frame;
                 }
-                catch (InvalidOperationException) when (attempt < 2 && !token.IsCancellationRequested)
+                catch (InvalidOperationException error) when ((attempt < 2 || attempt < 6 && Churn(error)) && !token.IsCancellationRequested)
                 {
                     if (token.WaitHandle.WaitOne(150)) token.ThrowIfCancellationRequested();
                     source = Look(token);

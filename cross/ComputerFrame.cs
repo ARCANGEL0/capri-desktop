@@ -143,15 +143,16 @@ namespace CapriDesktop
 
         public ComputerFrame Capture(ComputerSnapshot source, bool crop, CancellationToken token) => Capture(source, crop, token, false);
         internal ComputerFrame CaptureObservation(ComputerSnapshot source, bool crop, CancellationToken token) => Capture(source, crop, token, true);
+        internal ComputerFrame CaptureDesk(ComputerSnapshot source, CancellationToken token) => Capture(source, false, token, true, true);
 
-        private ComputerFrame Capture(ComputerSnapshot source, bool crop, CancellationToken token, bool observation)
+        private ComputerFrame Capture(ComputerSnapshot source, bool crop, CancellationToken token, bool observation, bool fastToo = false)
         {
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
             token = linked.Token;
             token.ThrowIfCancellationRequested();
             ComputerRect area = crop ? source.Target.Area.Intersect(source.Output.Area) : source.Output.Area;
             if (area.Width <= 0 || area.Height <= 0) throw new InvalidOperationException("The target is not visible on the selected output.");
-            SKBitmap fast = observation ? null : FastFrame(source, area);
+            SKBitmap fast = observation && !fastToo ? null : FastFrame(source, area);
             byte[] png = fast == null ? ComputerProcess.Bytes("grim", CaptureArguments(source, area, true), token, 10000, 64 * 1024 * 1024) : null;
             token.ThrowIfCancellationRequested(); lifetime.ThrowIfCancellationRequested();
             ComputerSnapshot after = observation ? Observe(source.Output.Name, crop ? source.Target : null) : Snapshot(source.Output.Name);
