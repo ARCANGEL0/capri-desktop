@@ -47,7 +47,7 @@ namespace CapriDesktop
             looking.Cancel();
         }
 
-        internal static string Name(Brain brain) { return brain.Remote == null ? brain.Model ?? "her brain" : Cloud.CompanyOf(brain.Remote.Kind) + " " + brain.Remote.Model; }
+        internal static string Name(Brain brain) { return brain.Remote == null ? (brain.Server != null && brain.Local == null ? "LiteLLM/server " : "") + (brain.Model ?? "her brain") : Cloud.CompanyOf(brain.Remote.Kind) + " " + brain.Remote.Model; }
 
         private bool Next(Brain failed, BrainException error)
         {

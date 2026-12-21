@@ -41,6 +41,18 @@ namespace CapriDesktop
             if (listed("nvidia", new[] { "nvidia/check-gone-omni", "nvidia/check-live-omni" }) != "nvidia/check-live-omni") throw new Exception("A model that answered Gone stayed on the Decision list.");
             checks.Add("PASS the Decision picker only lists each provider's small seeing models, fastest first, never flagships or models that answered Gone");
 
+            string info = "{\"data\":[" +
+                "{\"model_name\":\"gpt-4o-mini\",\"model_info\":{\"mode\":\"chat\",\"supports_vision\":true,\"input_cost_per_token\":1.5e-7,\"output_cost_per_token\":6e-7}}," +
+                "{\"model_name\":\"claude-haiku\",\"model_info\":{\"mode\":\"chat\",\"supports_vision\":true,\"input_cost_per_token\":1e-6,\"output_cost_per_token\":5e-6}}," +
+                "{\"model_name\":\"gpt-oss\",\"model_info\":{\"mode\":\"chat\",\"supports_vision\":false}}," +
+                "{\"model_name\":\"embed-vision\",\"model_info\":{\"mode\":\"embedding\",\"supports_vision\":true}}," +
+                "{\"model_name\":\"llava-local\",\"model_info\":{}}," +
+                "{\"model_name\":\"gemini-flash-lite\",\"model_info\":{\"mode\":\"chat\",\"supports_vision\":true,\"input_cost_per_token\":1e-7,\"output_cost_per_token\":4e-7}}]}";
+            string ranked = string.Join(",", Pet.LiteLlmDecisionModels(info, null).ToArray());
+            string bare = string.Join(",", Pet.LiteLlmDecisionModels(null, "{\"data\":[{\"id\":\"gpt-oss-20b\"},{\"id\":\"qwen2.5-vl-7b\"}]}").ToArray());
+            if (ranked != "gemini-flash-lite,claude-haiku,gpt-4o-mini,llava-local" || bare != "qwen2.5-vl-7b") throw new Exception("LiteLLM's seeing models were ranked wrong: " + ranked + " | " + bare);
+            checks.Add("PASS LiteLLM's models are read from its model info: only chat models that see, fastest names first, then cheapest");
+
             int port = FreePort();
             HttpListener server = new HttpListener();
             server.Prefixes.Add("http://127.0.0.1:" + port + "/");
@@ -86,6 +98,10 @@ namespace CapriDesktop
                 if (third != "main" || !sight.OnMain) throw new Exception("A failed fallback didn't end at her main brain: " + third);
                 lock (asked) if (asked.Exists(model => model != "down" && model != "up" && model != "also" && model != "main")) throw new Exception("A Decision job asked a model nobody picked.");
                 checks.Add("PASS a Decision model that stops answering only goes to the fallback they set, then to her main brain, never to a model nobody picked");
+                Brain gateway = new Brain { Model = "check-up-litellm" };
+                gateway.SetServer("http://127.0.0.1:" + port, "sk-litellm-check");
+                if (gateway.See(Pet.DecisionProbe(), "Look.", "What colour?", 40, true, true) != "red") throw new Exception("A LiteLLM Decision model couldn't see through the proxy.");
+                checks.Add("PASS a LiteLLM model sees through the proxy's OpenAI-compatible address");
             }
             finally
             {

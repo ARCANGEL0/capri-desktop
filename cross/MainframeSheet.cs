@@ -1121,6 +1121,7 @@ namespace CapriDesktop
         private static readonly (string Id, string Label, string Hint, string Summary)[] BrainProviders =
         {
             ("local", "Local", "Local", "Run models on your computer through Ollama."),
+            ("litellm", "LiteLLM", "Gateway", "Your LiteLLM proxy: one OpenAI-compatible address and key for every provider it routes to."),
             ("nvidia", "NVIDIA", "Free", "Free NVIDIA API key. Rate limited; good to try."),
             ("google", "Google AI Studio", "Free / Paid", "Google Gemini models on Free tier or Paid credits."),
             ("openrouter", "OpenRouter", "Free / Paid", "OpenRouter models on Free (:free) or Paid credits."),
@@ -1326,6 +1327,8 @@ namespace CapriDesktop
             Action<string> pickRow = id =>
             {
                 if (customPending) return;
+                bool lite = id == "litellm";
+                if (lite) { ProviderEndpoint gateway = pet.LiteLlmEndpoint; id = gateway == null ? "new-custom" : Pet.EndpointProviderId(gateway.Id); }
                 selectedId = id;
                 pendingCloudKind = null;
                 cloudKeyBox.Box.Text = "";
@@ -1343,8 +1346,9 @@ namespace CapriDesktop
                 else if (id == "new-custom")
                 {
                     list.Select(0);
-                    customNameBox.Box.Text = "";
-                    customAddrBox.Box.Text = Pet.EndpointIdOf(pet.Saved.BrainProvider) == null ? pet.Brain.Server ?? "" : "";
+                    customNameBox.Box.Text = lite ? Pet.LiteLlmName : "";
+                    customAddrBox.Box.Text = lite ? Pet.LiteLlmDefault : Pet.EndpointIdOf(pet.Saved.BrainProvider) == null ? pet.Brain.Server ?? "" : "";
+                    if (lite) say("Your LiteLLM proxy's address and key, then Connect.");
                 }
                 Sync();
             };
@@ -1437,7 +1441,8 @@ namespace CapriDesktop
                 foreach (var spec in BrainProviders)
                 {
                     if (!fixedRows.TryGetValue(spec.Id, out NeonRung row)) continue;
-                    bool act = activeId == spec.Id && (spec.Id != "local" || !pet.MainframeNoAi);
+                    ProviderEndpoint gateway = spec.Id == "litellm" ? pet.LiteLlmEndpoint : null;
+                    bool act = (activeId == spec.Id || gateway != null && activeId == Pet.EndpointProviderId(gateway.Id)) && (spec.Id != "local" || !pet.MainframeNoAi);
                     row.Checked = act;
                     row.Flag = act ? "Active" : selectedId == spec.Id ? "Selected" : null;
                     row.InvalidateVisual();

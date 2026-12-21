@@ -2472,7 +2472,7 @@ namespace CapriDesktop
         {
             string id = model ?? "";
             int rank = Regex.IsMatch(id, @"(?i)(-nano($|[:.])|lite|e2b|bolt|haiku)") ? 0 : Regex.IsMatch(id, @"(?i)(mini|flash|e4b|fast|scout)") ? 1 : Regex.IsMatch(id, @"(?i)(omni|small)") ? 2 : 3;
-            return rank * 2 + (id.EndsWith(":free", StringComparison.Ordinal) ? 0 : 1);
+            return rank * 2 + (id.EndsWith(":free", StringComparison.Ordinal) || id.EndsWith("-free", StringComparison.OrdinalIgnoreCase) ? 0 : 1);
         }
 
         internal static List<string> DecisionModels(string kind, IEnumerable<string> catalog)
