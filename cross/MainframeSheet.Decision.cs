@@ -35,13 +35,15 @@ namespace CapriDesktop
             bool loading = false;
             Func<string, bool> cloud = Pet.ValidCloudKind;
 
+            var modelLabel = Put(Page, new NeonCaption { Text = "Model", Ink = MainframeTheme.Rose }, 396, 284, 336, 18);
+            var picker = Put(Page, new NeonPicker { Ellipsis = true }, 396, 304, 248, 28, "Decision model"); Rows["Decision model"] = picker;
             var use = Button("Use this", 396, 154, 164, 28, () =>
             {
                 if (viewing == "local" && pet.DecisionLocalPick == null) { said = "Install her eyes first."; return; }
                 if (cloud(viewing) || viewing == "ollama")
                 {
                     if (choices.Length == 0) { said = "Load the models first."; return; }
-                    pet.SetDecision(viewing, choices[0]);
+                    pet.SetDecision(viewing, choices[Math.Max(0, Math.Min(choices.Length - 1, picker.Selected))]);
                     return;
                 }
                 pet.SetDecision(viewing, null);
@@ -54,8 +56,6 @@ namespace CapriDesktop
             });
             var keyLabel = Put(Page, new NeonCaption { Text = "API key", Ink = MainframeTheme.Rose }, 396, 190, 336, 18);
             var keyBox = Put(Page, new NeonEntry("Paste a key, or use the one her main brain has", true), 396, 210, 336, 28, "Decision API key"); Rows["Decision API key"] = keyBox;
-            var modelLabel = Put(Page, new NeonCaption { Text = "Model", Ink = MainframeTheme.Rose }, 396, 284, 336, 18);
-            var picker = Put(Page, new NeonPicker { Ellipsis = true }, 396, 304, 248, 28, "Decision model"); Rows["Decision model"] = picker;
 
             Action load = () =>
             {
@@ -88,9 +88,19 @@ namespace CapriDesktop
             picker.Changed += i =>
             {
                 if (syncing || loading || i < 0 || i >= choices.Length) return;
-                pet.SetDecision(viewing, choices[i]);
+                said = "Picked " + choices[i] + ". Press Use this to make it her Decision model, or Set as fallback.";
             };
             var games = Button("", 396, 344, 336, 28, () => pet.SetGamesDecide(!pet.Saved.GamesDecide)); Rows["Games use the Decision model"] = games;
+            var setFallback = Button("Set as fallback", 396, 416, 112, 28, () =>
+            {
+                if (viewing == "" || viewing == "main") { pet.SetDecisionFallback(null, null); said = "No fallback: after her Decision model she uses her main brain."; return; }
+                if (viewing == "local") { var pick = pet.DecisionLocalPick; if (pick == null) { said = "Install her eyes first."; return; } pet.SetDecisionFallback("local", pick.Name); said = "Fallback set."; return; }
+                if (choices.Length == 0) { said = "Load the models first."; return; }
+                int at = Math.Max(0, Math.Min(choices.Length - 1, picker.Selected));
+                pet.SetDecisionFallback(viewing, choices[at]);
+                said = "Fallback set to " + choices[at] + ".";
+            }); Rows["Set as fallback"] = setFallback;
+            var clearFallback = Button("No fallback", 514, 416, 108, 28, () => { pet.SetDecisionFallback(null, null); said = "No fallback: after her Decision model she uses her main brain."; });
             var close = Button("Close", 628, 416, 104, 28, Close);
 
             var rungs = new List<(string Id, NeonRung Row)>();
@@ -132,14 +142,15 @@ namespace CapriDesktop
                 picker.IsEnabled = !loading && choices.Length > 0;
                 test.IsVisible = true;
                 test.IsEnabled = !pet.DecisionBusy;
-                use.Text = viewing == pet.DecisionKind ? "In use" : "Use this";
+                bool sameModel = !listed || choices.Length > 0 && picker.Selected >= 0 && picker.Selected < choices.Length && choices[picker.Selected] == pet.Saved.DecisionModel;
+                use.Text = viewing == pet.DecisionKind && sameModel ? "In use" : "Use this";
                 games.Text = pet.Saved.GamesDecide ? "Games use the Decision model: On" : "Games use the Decision model: Off";
-                string status = pet.DecisionKindLabel + " · " + pet.DecisionName + (pet.DecisionNote.Length > 0 ? " · " + pet.DecisionNote : "");
+                string status = pet.DecisionKindLabel + " · " + pet.DecisionName + " · fallback: " + pet.DecisionFallbackName + (pet.DecisionNote.Length > 0 ? " · " + pet.DecisionNote : "");
                 note.Text = said.Length > 0 && (loading || viewing != pet.DecisionKind) ? said : status;
                 ToolTip.SetTip(note, note.Text);
                 note.InvalidateVisual();
             });
-            return 460;
+            return 470;
         }
     }
 }

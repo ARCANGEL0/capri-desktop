@@ -33,7 +33,8 @@ namespace CapriDesktop
         internal Ears(string data, Func<string> chosen, Func<string> spoken = null, Func<string> sttProvider = null, Func<string> sttApiKey = null, Func<string> sttModel = null, Func<string> sttLanguage = null) { folder = Path.Combine(data, "ears"); this.chosen = chosen; this.spoken = spoken; this.sttProvider = sttProvider; this.sttApiKey = sttApiKey; this.sttModel = sttModel; this.sttLanguage = sttLanguage; }
 
         internal static string Device;
-        internal static double Patience = 4;
+        internal static double Patience = 4, Pause = 1.5, Longest = 60;
+        internal const double CallPause = 8, TalkPause = 1.5;
         internal static string[] RecorderArguments()
         {
             var args = new List<string> { "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=50", "--client-name=Capri" };
@@ -438,9 +439,6 @@ namespace CapriDesktop
             }
         }
 
-        // Her 15 seconds start at the first audio, so a slow click on Allow in the Mac mic prompt doesn't cut the line short. Until
-        // then she waits up to two minutes for the prompt, or for parec to connect, and if that runs out she says she was still
-        // waiting instead of blaming your mic settings.
         private static async Task<short[]> Record(string mic, bool mac, CancellationToken stop)
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -451,7 +449,7 @@ namespace CapriDesktop
                 using Process run = mac ? Start(mic) : Start(mic, RecorderArguments());
                 using var kill = limit.Token.Register(() => Stop(run));
                 Task errors = run.StandardError.BaseStream.CopyToAsync(Stream.Null, limit.Token);
-                try { return await Words(run.StandardOutput.BaseStream, limit.Token, () => { started = true; limit.CancelAfter(TimeSpan.FromSeconds(Patience + 15)); }).ConfigureAwait(false); }
+                try { return await Words(run.StandardOutput.BaseStream, limit.Token, () => { started = true; limit.CancelAfter(TimeSpan.FromSeconds(Patience + Longest + 10)); }).ConfigureAwait(false); }
                 finally
                 {
                     Stop(run);
@@ -556,7 +554,8 @@ namespace CapriDesktop
         internal static async Task<short[]> Words(Stream mic, CancellationToken stop, Action started = null)
         {
             double patience = Patience;
-            short[] samples = new short[(int)((patience + 8) * Rate)];
+            short[] samples = new short[(int)((patience + Longest) * Rate)];
+            int pause = (int)Math.Round(Pause * Rate / Frame);
             byte[] frame = new byte[Frame * 2];
             int used = 0, quiet = 0, first = -1, run = 0, voicedFrames = 0;
             double w = 2 * Math.PI * 280 / Rate, a = Math.Sin(w) / Math.Sqrt(2), c = Math.Cos(w), a0 = 1 + a;
@@ -589,7 +588,7 @@ namespace CapriDesktop
                 if (voiced && first < 0) first = used - Frame * run;
                 if (!heard) heard = run >= 6;
                 if (!heard && used >= patience * Rate) break;
-                if (heard && quiet >= 40) break;
+                if (heard && quiet >= pause) break;
             }
             int from = Math.Max(0, first - Rate / 2);
             voicedSeconds = voicedFrames * (double)Frame / Rate;

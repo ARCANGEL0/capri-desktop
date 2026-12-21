@@ -8,6 +8,7 @@ namespace CapriDesktop
     {
         private const double FollowUpPatience = 10, FollowUpSettle = 0.6;
         private bool conversing, followingUp;
+        private int emptyFollowUps;
         private double conversationStarted, replyFinishedAt = -1, quietSince = -1, listenAt = -1;
         private LiveCallWindow liveCall;
         private bool teleporting, hiddenForCall;
@@ -36,6 +37,7 @@ namespace CapriDesktop
         {
             if (!conversing && liveCall == null) return;
             conversing = followingUp = false;
+            emptyFollowUps = 0;
             replyFinishedAt = quietSince = listenAt = -1;
             if (StopListening()) Talk.Dismiss();
             CloseHoloCall();
@@ -60,7 +62,7 @@ namespace CapriDesktop
                 else if (Talk.Quiet)
                 {
                     if (quietSince < 0) quietSince = Now;
-                    else if (Now - quietSince >= 2) EndConversation();
+                    else if (Now - quietSince >= 2) { if (liveCall != null && emptyFollowUps < 4) FollowUp(); else EndConversation(); }
                 }
             }
             TickHoloCall();

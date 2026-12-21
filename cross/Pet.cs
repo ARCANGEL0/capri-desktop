@@ -2920,6 +2920,7 @@ namespace CapriDesktop
                     if (listening != turn) return;
                     StartHearingTap(false);
                     Ears.Patience = follow ? FollowUpPatience : 4;
+                    Ears.Pause = follow || conversing || liveCall != null || holoCall != null ? Ears.CallPause : Ears.TalkPause;
                     try
                     {
                         text = await Task.Run(() => listen(() => Dispatcher.UIThread.Post(delegate
@@ -2927,13 +2928,18 @@ namespace CapriDesktop
                             if (listening == turn) Talk.Thinking("(hearing your words · TALK to cancel)");
                         }), turn.Token));
                     }
-                    finally { Ears.Patience = 4; }
+                    finally { Ears.Patience = 4; Ears.Pause = Ears.TalkPause; }
                 }
                 catch (IOException error) { problem = error.Message; }
                 catch (Exception) { problem = "My offline ears stopped. Try TALK again."; }
                 if (listening != turn) return;
                 FinishListening(turn);
-                if (string.IsNullOrWhiteSpace(text) && follow && problem == null) { conversing = false; Talk.Dismiss(); NotifySettings(); return; }
+                if (string.IsNullOrWhiteSpace(text) && follow && problem == null)
+                {
+                    if (liveCall != null && ++emptyFollowUps < 4) { listenAt = Now + 0.2; NotifySettings(); return; }
+                    conversing = false; Talk.Dismiss(); NotifySettings(); return;
+                }
+                if (!string.IsNullOrWhiteSpace(text)) emptyFollowUps = 0;
                 Chimes.Play(Chime.Heard);
                 if (!string.IsNullOrWhiteSpace(text)) { hearing.Heard(); if (Program.Smoke == null) StartConversation(); Hear(text, true); }
                 else

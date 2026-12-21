@@ -556,6 +556,7 @@ namespace CapriDesktop
                 finally { Volatile.Write(ref escape, null); Volatile.Write(ref macEscape, null); InControl.End(); }
             }
             catch (OperationCanceledException) { state = "stopped"; return "I stopped the screen job and released its input. Any last effect still needs checking."; }
+            catch (BrainException error) when (vision != null) { return "I couldn't see your screen, so nothing was clicked: " + DecisionSight.Name(vision.Current) + " said \"" + error.Message + "\". Tell them plainly that their screen-reading model is failing and they can pick another Decision model in Mainframe > SET ONCE > BRAIN."; }
             catch (Exception error) { return "I stopped the screen job: " + error.Message + " No action was retried."; }
             finally
             {

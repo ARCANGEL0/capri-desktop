@@ -2060,7 +2060,7 @@ namespace CapriDesktop
                 {
                     int started = 0;
                     short[] said = Ears.Words(sound, CancellationToken.None, () => started++).GetAwaiter().GetResult();
-                    if (said.Length != 22720) throw new Exception("She missed half a second of quiet speech or didn't stop at silence: " + said.Length);
+                    if (said.Length != (31 + (int)Math.Round(Ears.Pause * 50)) * 320) throw new Exception("She missed half a second of quiet speech or didn't stop at silence: " + said.Length);
                     if (started != 1) throw new Exception("Her 15 seconds didn't start once at the first audio: " + started);
                     if (!Ears.Lost(true, true).Contains("still waiting") || Ears.Lost(true, true).Contains("System Settings") || !Ears.Lost(true, false).Contains("System Settings"))
                         throw new Exception("A slow Allow and a mic she can't use got the same words.");

@@ -11,7 +11,7 @@ namespace CapriDesktop
 {
     internal sealed partial class Settings
     {
-        [DataMember] internal string DecisionProvider, DecisionModel;
+        [DataMember] internal string DecisionProvider, DecisionModel, DecisionFallbackProvider, DecisionFallbackModel;
         [DataMember] internal bool GamesDecide;
     }
 
@@ -26,6 +26,7 @@ namespace CapriDesktop
         private void SetUpDecision()
         {
             Brain.Decider = DecisionBrain;
+            Brain.DecisionFallback = DecisionFallbackBrain;
             ComputerJobs.GamesDecide = delegate { return Saved.GamesDecide; };
         }
 
@@ -42,20 +43,41 @@ namespace CapriDesktop
             }
         }
 
-        internal Brain DecisionBrain()
+        internal Brain DecisionBrain() { return BuildDecision(DecisionKind, Saved.DecisionModel, true); }
+
+        internal Brain DecisionFallbackBrain() { return string.IsNullOrEmpty(Saved.DecisionFallbackProvider) ? null : BuildDecision(Saved.DecisionFallbackProvider, Saved.DecisionFallbackModel, false); }
+
+        internal string DecisionFallbackName
+        {
+            get
+            {
+                Brain brain = DecisionFallbackBrain();
+                return brain == null ? "none, then her main brain" : brain.Local != null ? brain.Model + " · eyes" : DecisionSight.Name(brain);
+            }
+        }
+
+        internal void SetDecisionFallback(string kind, string model)
+        {
+            Saved.DecisionFallbackProvider = string.IsNullOrEmpty(kind) || kind == "main" ? null : kind;
+            Saved.DecisionFallbackModel = string.IsNullOrWhiteSpace(model) ? null : model.Trim();
+            Save();
+            NotifySettings();
+        }
+
+        private Brain BuildDecision(string kind, string model, bool automatic)
         {
             if (Saved.NoAi) return null;
-            string kind = DecisionKind;
-            if (kind == "main") return null;
+            kind ??= "";
+            if (kind == "main" || kind == "" && !automatic) return null;
             if (kind == "" || kind == "local")
             {
                 Pick pick = DecisionLocalPick;
                 return pick == null ? null : new Brain { Local = OwnEngine, LocalPick = pick, Model = pick.Name };
             }
-            if (kind == "ollama") return string.IsNullOrEmpty(Saved.DecisionModel) ? null : new Brain { Model = Saved.DecisionModel };
-            if (!ValidCloudKind(kind) || string.IsNullOrEmpty(Saved.DecisionModel)) return null;
+            if (kind == "ollama") return string.IsNullOrEmpty(model) ? null : new Brain { Model = model };
+            if (!ValidCloudKind(kind) || string.IsNullOrEmpty(model)) return null;
             string key = ReadProviderKey(kind);
-            return key == null ? null : new Brain { Remote = new Cloud(key, Saved.DecisionModel), Model = Saved.DecisionModel };
+            return key == null ? null : new Brain { Remote = new Cloud(key, model), Model = model };
         }
 
         internal string DecisionKindLabel

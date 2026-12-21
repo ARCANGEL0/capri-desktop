@@ -392,10 +392,13 @@ namespace CapriDesktop
             lock (gate) return loaded.Exists(one => one.On && one.Id == id);
         }
 
+        internal const int DirectBytes = 24 * 1024;
+
         internal static string[][] CatalogOffer()
         {
             List<string> summaries = new List<string>();
             List<string[]> direct = new List<string[]>();
+            List<KeyValuePair<PluginInfo, List<string[]>>> offered = new List<KeyValuePair<PluginInfo, List<string[]>>>();
             lock (gate)
                 foreach (PluginInfo plugin in loaded)
                 {
@@ -403,16 +406,33 @@ namespace CapriDesktop
                     List<PluginTool> found;
                     if (tools.TryGetValue(plugin.Id, out found) && found.Count > 0 && found.Count <= DirectTools)
                     {
+                        List<string[]> entries = new List<string[]>();
                         foreach (PluginTool tool in found)
                             if (GrantOf(plugin.Id, tool.Permission) != Off)
                             {
                                 PluginInfo owner; PluginTool resolved;
                                 string name = Find(tool.Alias, out owner, out resolved) && resolved == tool ? tool.Alias : tool.Exposed;
-                                direct.Add(new[] { name, tool.Description, "JSON " + (tool.Takes ?? "{}") });
+                                entries.Add(new[] { name, tool.Description, "JSON " + (tool.Takes ?? "{}") });
                             }
+                        offered.Add(new KeyValuePair<PluginInfo, List<string[]>>(plugin, entries));
                     }
                     else summaries.Add(plugin.Id + " (" + Line(plugin.Name, 60) + ")");
                 }
+            Func<List<string[]>, int> bytes = entries => { int total = 0; foreach (string[] entry in entries) foreach (string part in entry) total += Encoding.UTF8.GetByteCount(part ?? ""); return total; };
+            List<KeyValuePair<PluginInfo, List<string[]>>> smallest = new List<KeyValuePair<PluginInfo, List<string[]>>>(offered);
+            smallest.Sort((a, b) => bytes(a.Value).CompareTo(bytes(b.Value)));
+            HashSet<PluginInfo> fits = new HashSet<PluginInfo>();
+            int used = 0;
+            foreach (KeyValuePair<PluginInfo, List<string[]>> one in smallest)
+            {
+                int size = bytes(one.Value);
+                if (used + size > DirectBytes) continue;
+                used += size;
+                fits.Add(one.Key);
+            }
+            foreach (KeyValuePair<PluginInfo, List<string[]>> one in offered)
+                if (fits.Contains(one.Key)) direct.AddRange(one.Value);
+                else summaries.Add(one.Key.Id + " (" + Line(one.Key.Name, 60) + ")");
             if (summaries.Count > 0) direct.Add(new[] { CatalogName,
                 "Discover plug-in tools before calling them with mod. Available plug-ins: " + string.Join(", ", summaries.ToArray()),
                 "JSON with optional plugin (exact id), query (name or description), offset (default 0). Returns up to 4 exact callable names and input schemas, with nextOffset; call mod with that name and JSON arguments in text. Discovery runs no server tools." });
@@ -563,7 +583,6 @@ namespace CapriDesktop
 
         internal const string MailOff = "off", MailUnset = "unset", MailReady = "ready";
 
-        // Her Email plug-in and their own inbox: off, on but not connected to it yet, or connected.
         internal static string MailState()
         {
             if (BuiltInOn("mail") == null) return MailOff;
@@ -572,8 +591,6 @@ namespace CapriDesktop
 
         private static readonly string[] ReadingTools = { "recent_mail", "search_mail", "read_mail" };
 
-        // What her brain calls her Email plug-in's tools for checking, searching and reading their mail, like email_recent_mail,
-        // leaving out any that aren't listed yet or that they turned off in its window.
         internal static string[] MailReading()
         {
             List<string> names = new List<string>();
@@ -927,10 +944,6 @@ namespace CapriDesktop
             internal DateTime At = DateTime.UtcNow;
         }
 
-        // A tool that changes things, called again with the same arguments soon after it worked, gets what the first call did
-        // instead of doing it twice: in voice chat her own second look and the agent can both call it for one ask, and a brain
-        // can call it twice in one reply. One still running is waited for. It only counts while nothing else that changes things
-        // ran on that plug-in in between, so on, off and on again still ends up on.
         private static readonly TimeSpan RepeatWindow = TimeSpan.FromSeconds(60);
         internal const string Repeated = "Already done a moment ago, so it didn't run again. This is what it did: ";
         private const string StillRunning = "The same call is still running, so it didn't start again. Don't call it again; it finishes on its own.";
@@ -962,7 +975,6 @@ namespace CapriDesktop
             }
         }
 
-        // Only a call that worked is kept: a failed one leaves the next one free to try again.
         private static void Settle(SameCall call, string result)
         {
             lock (sameCalls)

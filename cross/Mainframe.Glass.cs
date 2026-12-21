@@ -512,7 +512,7 @@ namespace CapriDesktop
             GlassRow decision = new GlassRow { Id = GlassId("decision_change"), Label = "Decision model", Kind = "act", Hint = "The fast seeing brain for her screen turns and tool picks. Chat stays on her main brain." };
             decision.Value = delegate { return pet.DecisionKindLabel; };
             decision.Text = delegate { return pet.DecisionName; };
-            decision.Note = delegate { return pet.DecisionNote; };
+            decision.Note = delegate { string note = pet.DecisionNote; return "fallback: " + pet.DecisionFallbackName + (note.Length > 0 ? " · " + note : ""); };
             decision.Button = delegate { return "Change"; };
             decision.Busy = delegate { return pet.DecisionBusy; };
             decision.Press = OpenDecision;

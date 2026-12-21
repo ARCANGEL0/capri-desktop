@@ -2444,7 +2444,7 @@ namespace CapriDesktop
             return error is BrainException && (error.Message == Gone || error.Message == Down || error.Message == Busy || error.Message == BusyWatching || error.Message == TooBig || error.Message.StartsWith(DailyStart, StringComparison.Ordinal) || error.Message.StartsWith(DailyLimitStart, StringComparison.Ordinal));
         }
 
-        internal static Func<Brain> Decider;
+        internal static Func<Brain> Decider, DecisionFallback;
         private static readonly HashSet<string> goneModels = new HashSet<string>();
         private static readonly Regex DecisionSmall = new Regex(@"(?i)(nano|mini|lite|flash|haiku|small|fast|bolt|omni|e2b|e4b|scout|(^|[-/:_])a?[1-9](\.\d)?b($|[-:_]))");
         private static readonly Regex DecisionFlagship = new Regex(@"(?i)(super|ultra|opus|sonnet|maverick|large|(^|[-/])pro($|[-.:])|-max\b|\b(70|72|90|120|235|405)b)");
@@ -3327,7 +3327,7 @@ namespace CapriDesktop
                         raw = Think(model, messages, native, calls, null, limit, -1, true, kit.Tools, kit.ClaudeTools, true, true);
                     }
                 }
-                else raw = Thrifted(delegate(Brain brain) { calls.Clear(); return brain.Think(brain == this ? model : brain.Model, messages, native, calls, null, limit, -1, true, kit.Tools, kit.ClaudeTools, true, true); }, false, native);
+                else raw = Thrifted(delegate(Brain brain) { calls.Clear(); return brain.Think(brain == this ? model : brain.Model, messages, native, calls, null, limit, -1, true, kit.Tools, kit.ClaudeTools, true, true); }, false, native, true);
             }
             catch (BrainException error)
             {
@@ -3596,10 +3596,10 @@ namespace CapriDesktop
 
         private bool deciding;
 
-        private Brain Thrifty(bool pictures, bool tools)
+        private Brain Thrifty(bool pictures, bool tools, bool routing = false)
         {
             Func<Brain> decide = Decider;
-            Brain decision = deciding || decide == null ? null : decide();
+            Brain decision = !routing || deciding || decide == null ? null : decide();
             if (decision != null && (!pictures || decision.TakesPictures) && (!tools || HasTools(decision.Remote)))
             {
                 decision.Act = Act; decision.Kit = Kit; decision.CloudWait = CloudWait; decision.deciding = true;
@@ -3617,13 +3617,21 @@ namespace CapriDesktop
             return thrifty;
         }
 
-        private string Thrifted(Func<Brain, string> ask, bool pictures, bool tools)
+        private string Thrifted(Func<Brain, string> ask, bool pictures, bool tools, bool routing = false)
         {
-            Brain thrifty = Thrifty(pictures, tools);
+            Brain thrifty = Thrifty(pictures, tools, routing);
             if (thrifty == null) return ask(this);
             try { return ask(thrifty); }
             catch (BrainException error) when (thrifty.deciding)
             {
+                Func<Brain> behind = DecisionFallback;
+                Brain spare = behind == null ? null : behind();
+                if (spare != null)
+                {
+                    spare.Act = Act; spare.Kit = Kit; spare.CloudWait = CloudWait; spare.deciding = true;
+                    try { return ask(spare); }
+                    catch (BrainException) { }
+                }
                 Log("decision", -1, (thrifty.Remote == null ? thrifty.Model : thrifty.Remote.Kind + " " + thrifty.Model) + " couldn't pick (" + Redacted(error.Detail ?? error.Message) + "), used " + (Remote == null ? Model : Remote.Model));
             }
             catch (BrainException error)

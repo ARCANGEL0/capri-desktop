@@ -75,13 +75,17 @@ namespace CapriDesktop
             {
                 Brain.Nvidia = "http://127.0.0.1:" + port + "/v1";
                 Func<string, Brain> cloud = model => new Brain { Remote = new Cloud("nvapi-decision-check", model), Model = model };
-                DecisionSight sight = new DecisionSight(cloud("nvidia/check-main-vl"), cloud("nvidia/check-down-omni")) { Catalog = key => new List<string> { "nvidia/check-down-omni", "nvidia/check-up-omni" } };
+                DecisionSight sight = new DecisionSight(cloud("nvidia/check-main-vl"), cloud("nvidia/check-down-omni"), cloud("nvidia/check-up-omni"));
                 string first = sight.See(Pet.DecisionProbe(), "Look.", "What colour?", 40);
-                if (first != "red" || sight.OnMain || sight.Current.Model != "nvidia/check-up-omni") throw new Exception("A Decision model that answered 503 didn't hop to the next small seeing model: " + first + " / " + sight.Current.Model);
-                sight = new DecisionSight(cloud("nvidia/check-main-vl"), cloud("nvidia/check-down-omni")) { Catalog = key => new List<string> { "nvidia/check-down-omni", "nvidia/check-also-down-omni" } };
+                if (first != "red" || sight.OnMain || sight.Current.Model != "nvidia/check-up-omni") throw new Exception("A Decision model that answered 503 didn't go to the fallback they set: " + first + " / " + sight.Current.Model);
+                sight = new DecisionSight(cloud("nvidia/check-main-vl"), cloud("nvidia/check-down-omni"));
                 string second = sight.See(Pet.DecisionProbe(), "Look.", "What colour?", 40);
-                if (second != "main" || !sight.OnMain) throw new Exception("A Decision model with nowhere to hop didn't fall back to her main brain: " + second);
-                checks.Add("PASS a Decision model that stops answering hops to the provider's next small seeing model, then to her main brain");
+                if (second != "main" || !sight.OnMain) throw new Exception("A Decision model with no fallback didn't go straight to her main brain: " + second);
+                sight = new DecisionSight(cloud("nvidia/check-main-vl"), cloud("nvidia/check-down-omni"), cloud("nvidia/check-also-down-omni"));
+                string third = sight.See(Pet.DecisionProbe(), "Look.", "What colour?", 40);
+                if (third != "main" || !sight.OnMain) throw new Exception("A failed fallback didn't end at her main brain: " + third);
+                lock (asked) if (asked.Exists(model => model != "down" && model != "up" && model != "also" && model != "main")) throw new Exception("A Decision job asked a model nobody picked.");
+                checks.Add("PASS a Decision model that stops answering only goes to the fallback they set, then to her main brain, never to a model nobody picked");
             }
             finally
             {
@@ -90,7 +94,7 @@ namespace CapriDesktop
                 server.Close();
             }
 
-            string kindWas = pet.Saved.DecisionProvider, modelWas = pet.Saved.DecisionModel;
+            string kindWas = pet.Saved.DecisionProvider, modelWas = pet.Saved.DecisionModel, fallbackKindWas = pet.Saved.DecisionFallbackProvider, fallbackModelWas = pet.Saved.DecisionFallbackModel;
             bool gamesWas = pet.Saved.GamesDecide;
             try
             {
@@ -100,10 +104,14 @@ namespace CapriDesktop
                 if (pet.Saved.DecisionProvider != "nvidia" || pet.Saved.DecisionModel != "nvidia/nemotron-3.5-bolt-e4b") throw new Exception("The Decision model wasn't kept.");
                 Brain built = pet.DecisionBrain();
                 if (pet.ReadProviderKey("nvidia") == null ? built != null : built?.Remote?.Model != "nvidia/nemotron-3.5-bolt-e4b") throw new Exception("The Decision brain didn't follow its saved provider and key.");
+                pet.SetDecisionFallback("ollama", "qwen2.5vl:3b");
+                if (pet.Saved.DecisionFallbackProvider != "ollama" || pet.DecisionFallbackBrain()?.Model != "qwen2.5vl:3b") throw new Exception("The Decision fallback wasn't kept.");
+                pet.SetDecisionFallback(null, null);
+                if (pet.DecisionFallbackBrain() != null) throw new Exception("Clearing the Decision fallback left one.");
                 pet.SetGamesDecide(!gamesWas);
                 if (pet.Saved.GamesDecide == gamesWas || ComputerJobs.GamesDecide() == gamesWas) throw new Exception("Games use the Decision model didn't flip.");
             }
-            finally { pet.Saved.DecisionProvider = kindWas; pet.Saved.DecisionModel = modelWas; pet.Saved.GamesDecide = gamesWas; pet.Save(); }
+            finally { pet.Saved.DecisionProvider = kindWas; pet.Saved.DecisionModel = modelWas; pet.Saved.DecisionFallbackProvider = fallbackKindWas; pet.Saved.DecisionFallbackModel = fallbackModelWas; pet.Saved.GamesDecide = gamesWas; pet.Save(); }
             checks.Add("PASS the Decision model setting keeps its provider, model and games switch, and Same as Main builds none");
         }
     }

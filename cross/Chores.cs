@@ -127,6 +127,8 @@ namespace CapriDesktop
             string skilled = "";
             Func<Brain> decide = Brain.Decider;
             Brain eyes = (decide == null ? null : decide()) ?? brain;
+            Func<Brain> behind = Brain.DecisionFallback;
+            Brain spare = eyes == brain || behind == null ? null : behind();
             for (int step = 0; Hands.Streaming || step < MostSteps; step++)
             {
                 if (!Current()) return "Stopped my job.";
@@ -148,8 +150,9 @@ namespace CapriDesktop
                 catch (BrainException error)
                 {
                     if (eyes == brain) return "Couldn't do that: " + error.Message;
-                    Brain.Log("decision", -1, DecisionSight.Name(eyes) + " couldn't decide (" + Brain.Redacted(error.Detail ?? error.Message) + "), used her main brain.");
-                    eyes = brain;
+                    Brain next = spare != null && eyes != spare ? spare : brain;
+                    Brain.Log("decision", -1, DecisionSight.Name(eyes) + " couldn't decide (" + Brain.Redacted(error.Detail ?? error.Message) + "), used " + (next == brain ? "her main brain." : "your fallback " + DecisionSight.Name(next) + "."));
+                    eyes = next;
                     step--;
                     continue;
                 }
