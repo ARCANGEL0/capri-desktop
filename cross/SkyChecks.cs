@@ -160,6 +160,15 @@ namespace CapriDesktop
             }, asked).Run(job, CancellationToken.None);
             if (result != "Gave up nicely." || calls != 2) throw new Exception("A missed step didn't come back as a re-plan with a note: " + result);
             checks.Add("PASS a step that can't land comes back to the planner with what went wrong instead of killing the job");
+
+            if (SkyPlan.parse("{\"steps\":[],\"say\":\"Already closed.\"}").Steps[0].Do != "done") throw new Exception("An empty plan with a closing line wasn't read as done.");
+            shell = new Shell();
+            calls = 0;
+            SkydiveRunner blind = runner(shell, user => { calls++; return "{\"steps\":[],\"say\":\"Nothing to do.\"}"; }, asked);
+            blind.ReadView = () => { SkyView v = shell.view(); v.App = "firefox"; return v; };
+            result = blind.Run(new ComputerJob { Task = "open the wifi menu", Asked = "open the wifi menu" }, CancellationToken.None);
+            if (result != "Nothing to do." || calls != 1) throw new Exception("An app with no tree didn't get a text-only first plan: " + result + " / calls " + calls);
+            checks.Add("PASS an app with no tree still gets a text-only first plan, and an empty plan that says it's finished counts as done");
         }
     }
 }

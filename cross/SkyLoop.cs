@@ -63,10 +63,13 @@ namespace CapriDesktop
                 token.ThrowIfCancellationRequested();
                 CheckAccount(job);
                 SkyView v = look(token);
+                // fix #14: no tree for the focused app used to mean a screenshot on plan 1, even for "open the wifi menu".
+                // images are the slow + rate limited part (max pass counts 5k per pic), so text first, pic only when she asks or a step missed blind
+                bool blindMiss = v.Nodes.Count == 0 && v.App != "desktop" && note != null && note.StartsWith("step ", StringComparison.Ordinal);
                 string user = SkyPlan.askText(job, v, done, note);
                 note = null;
                 string reply;
-                if (wantEyes || v.Nodes.Count == 0 && v.App != "desktop")
+                if (wantEyes || blindMiss)
                 {
                     // the only place she still takes a picture
                     ComputerSnapshot snap = v.Snap ?? Look(token);

@@ -118,6 +118,8 @@ namespace CapriDesktop
                 server.Close();
             }
 
+            CodeLane(checks);
+
             string kindWas = pet.Saved.DecisionProvider, modelWas = pet.Saved.DecisionModel, fallbackKindWas = pet.Saved.DecisionFallbackProvider, fallbackModelWas = pet.Saved.DecisionFallbackModel;
             bool gamesWas = pet.Saved.GamesDecide;
             try
@@ -137,6 +139,65 @@ namespace CapriDesktop
             }
             finally { pet.Saved.DecisionProvider = kindWas; pet.Saved.DecisionModel = modelWas; pet.Saved.DecisionFallbackProvider = fallbackKindWas; pet.Saved.DecisionFallbackModel = fallbackModelWas; pet.Saved.GamesDecide = gamesWas; pet.Save(); }
             checks.Add("PASS the Decision model setting keeps its provider, model and games switch, and Same as Main builds none");
+        }
+        private static void CodeLane(List<string> checks)
+        {
+            int port = FreePort(), now = 0, peak = 0, hits = 0;
+            HttpListener server = new HttpListener();
+            server.Prefixes.Add("http://127.0.0.1:" + port + "/");
+            server.Start();
+            Thread serving = new Thread(delegate()
+            {
+                while (server.IsListening)
+                {
+                    HttpListenerContext context;
+                    try { context = server.GetContext(); }
+                    catch (Exception) { return; }
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        using (StreamReader reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)) reader.ReadToEnd();
+                        int inFlight = Interlocked.Increment(ref now), hit = Interlocked.Increment(ref hits);
+                        int seen;
+                        while ((seen = peak) < inFlight && Interlocked.CompareExchange(ref peak, inFlight, seen) != seen) { }
+                        Thread.Sleep(250);
+                        bool busy = hit <= 2;
+                        string reply = busy ? "{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"That Capri code is busy. Try again in a moment.\"}}"
+                            : "{\"id\":\"m\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-5-5\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"stop_reason\":\"end_turn\"}";
+                        Interlocked.Decrement(ref now);
+                        byte[] bytes = Encoding.UTF8.GetBytes(reply);
+                        context.Response.StatusCode = busy ? 429 : 200;
+                        if (busy) context.Response.AddHeader("retry-after", "1");
+                        context.Response.ContentType = "application/json";
+                        try { context.Response.OutputStream.Write(bytes, 0, bytes.Length); context.Response.Close(); }
+                        catch (Exception) { }
+                    });
+                }
+            }) { IsBackground = true };
+            serving.Start();
+            string codesWas = Brain.Codes;
+            try
+            {
+                Brain.Codes = "http://127.0.0.1:" + port + "/brain";
+                string[] said = new string[7];
+                Exception[] broke = new Exception[7];
+                Thread[] calls = Enumerable.Range(0, said.Length).Select(i => new Thread(delegate()
+                {
+                    try { said[i] = new Brain { Remote = new Cloud("CAPRI-AAAA-BBBB-CCCC-DDDD", "claude-haiku-5-5"), Model = "claude-haiku-5-5" }.Aside("Plan.", "step " + i, 60, true); }
+                    catch (Exception e) { broke[i] = e; }
+                }) { IsBackground = true }).ToArray();
+                foreach (Thread t in calls) t.Start();
+                foreach (Thread t in calls) t.Join(60000);
+                Exception first = broke.FirstOrDefault(e => e != null);
+                if (first != null) throw new Exception("A busy Capri code call wasn't retried: " + first.Message);
+                if (said.Any(one => one != "ok") || peak > 4) throw new Exception("Capri code calls went out " + peak + " at once or came back wrong: " + string.Join(",", said));
+            }
+            finally
+            {
+                Brain.Codes = codesWas;
+                server.Stop();
+                server.Close();
+            }
+            checks.Add("PASS Capri code and Max pass calls queue in a small lane and retry \"code is busy\" instead of failing");
         }
     }
 }

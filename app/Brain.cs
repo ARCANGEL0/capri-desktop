@@ -1601,6 +1601,38 @@ namespace CapriDesktop
             Transcribe("Capri", picture ? said + RemotePictures.FollowedPicture : said, !picture && (FoldsGlances || !(asked ?? "").StartsWith("(You glanced", StringComparison.Ordinal)));
         }
 
+        internal const int MaxBudget = 90000;
+        internal static int MaxSize(ChatMessage m) => (int)(Encoding.UTF8.GetByteCount(m.Content ?? "") * 1.04) + 40 + (m.Images == null ? 0 : 5000 * m.Images.Length)
+            + (m.Calls == null ? 0 : 600 * m.Calls.Length);
+
+        internal static List<ChatMessage> FitMax(List<ChatMessage> messages, string tools)
+        {
+            if (messages == null || messages.Count == 0) return messages;
+            int size = (tools == null ? 0 : Encoding.UTF8.GetByteCount(tools)) + 3000;
+            foreach (ChatMessage m in messages) size += MaxSize(m);
+            if (size <= MaxBudget) return messages;
+            List<ChatMessage> fitted = new List<ChatMessage>(messages);
+            string system = messages[0].Content ?? "";
+            const string open = "<memory_data source=\"memories.md\"";
+            int a = system.IndexOf(open, StringComparison.Ordinal);
+            int start = a < 0 ? 0 : system.IndexOf('\n', a) + 1, end = start <= 0 ? -1 : system.IndexOf("\n</memory_data>", start, StringComparison.Ordinal);
+            if (start > 0 && end >= start)
+            {
+                List<string> lines = new List<string>(system.Substring(start, end - start).Split('\n'));
+                int cut = 0;
+                while (size > MaxBudget && lines.Count > 0) { int line = (int)(Encoding.UTF8.GetByteCount(lines[0]) * 1.04) + 1; size -= line; cut += line; lines.RemoveAt(0); }
+                ChatMessage first = messages[0];
+                if (cut > 0) fitted[0] = new ChatMessage(first.Role, system.Substring(0, start) + string.Join("\n", lines.ToArray()) + system.Substring(end)) { Steady = Math.Min(first.Steady, start), Images = first.Images, ImageMime = first.ImageMime };
+            }
+            while (size > MaxBudget && fitted.Count > 2)
+            {
+                size -= MaxSize(fitted[1]);
+                fitted.RemoveAt(1);
+                while (fitted.Count > 2 && (fitted[1].Role != "user" || fitted[1].Calls != null)) { size -= MaxSize(fitted[1]); fitted.RemoveAt(1); }
+            }
+            return fitted;
+        }
+
         internal static string Memories()
         {
             string body = Keeping ? MemoriesBody() : "";
@@ -1619,6 +1651,7 @@ namespace CapriDesktop
             foreach (string line in lines)
             {
                 string text = line.Trim();
+                if (text.Length > 320) text = text.Substring(0, 320) + "…";
                 if (text.Length > 0 && !text.StartsWith(">", StringComparison.Ordinal) && (!text.StartsWith("#", StringComparison.Ordinal) || text.StartsWith("##", StringComparison.Ordinal))) kept.Add(text);
             }
             return string.Join("\n", kept.ToArray());
@@ -3464,7 +3497,7 @@ namespace CapriDesktop
             aside.Provider = Provider;
 #endif
             CopyServer(aside);
-            return Visible(aside.Think(model, new List<ChatMessage> { new ChatMessage("system", system), new ChatMessage("user", user) }, false, new List<KeyValuePair<string, ToolArguments>>(), null, limit, -1, false, null, null, job));
+            return Visible(aside.Think(model, new List<ChatMessage> { new ChatMessage("system", system), new ChatMessage("user", user) }, false, new List<KeyValuePair<string, ToolArguments>>(), null, limit, job ? 0 : -1, false, null, null, job));
         }
 
         internal string Looker(string model)
@@ -4494,6 +4527,7 @@ namespace CapriDesktop
         {
             string model = remote.Model;
             bool fallback = Regex.IsMatch(model, @"^claude-(opus-5|sonnet-5-5|fable-5-1)");
+            if (remote.Code) messages = FitMax(messages, tools ? claudeTools ?? Hands.ClaudeTools : null);
             ClaudeRequest body = new ClaudeRequest
             {
                 Model = model,
@@ -5207,7 +5241,65 @@ namespace CapriDesktop
             return value;
         }
 
+        private static readonly System.Threading.SemaphoreSlim passLane = new System.Threading.SemaphoreSlim(2), codeLane = new System.Threading.SemaphoreSlim(4),
+            passSide = new System.Threading.SemaphoreSlim(1), codeSide = new System.Threading.SemaphoreSlim(2);
+        internal const int CodeTries = 4;
+
+        internal static bool CodeBusy(BrainException error)
+        {
+            if (error == null) return false;
+            string said = error.Detail ?? error.Message ?? "";
+            if (Regex.IsMatch(said, @"request limit|used up|budget|expired|switched off|isn't right", RegexOptions.IgnoreCase)) return false;
+            return error.Status == 429 || error.Status == 503 || error.Status == 529;
+        }
+
+        internal static TimeSpan CodeNap(BrainException error, int round)
+        {
+            double asked = error.RetryAt == default(DateTime) ? 0 : (error.RetryAt - DateTime.UtcNow).TotalSeconds;
+            double nap = Math.Max(asked, 1.2 * (round + 1)) + new Random().NextDouble() * 0.8;
+            return TimeSpan.FromSeconds(Math.Min(nap, 6));
+        }
+
         private T Send<T>(string url, object body, int timeout, string tools = null, Action<HttpWebRequest> sign = null, string parts = null, int ticket = -1, string secret = null) where T : class
+        {
+            Cloud sending = Remote;
+            if (sending == null || !sending.Code || !Cloud.IsCode(secret ?? sending.Key)) return SendOnce<T>(url, body, timeout, tools, sign, parts, ticket, secret);
+            System.Threading.SemaphoreSlim lane = sending.Pass != null ? passLane : codeLane, side = ticket >= 0 ? null : sending.Pass != null ? passSide : codeSide;
+            for (int round = 0; ; round++)
+            {
+                DateTime until = DateTime.UtcNow.AddMilliseconds(Math.Min(timeout, 45000));
+                bool held = false, aside = side == null;
+                try
+                {
+                    while (!aside && DateTime.UtcNow < until) { Check(ticket); aside = side.Wait(250); }
+                    while (!held && DateTime.UtcNow < until) { Check(ticket); held = lane.Wait(250); }
+                    return SendOnce<T>(url, body, timeout, tools, sign, parts, ticket, secret);
+                }
+                catch (BrainException error) when (CodeBusy(error))
+                {
+                    lock (gate)
+                        if (waiting == error)
+                        {
+                            if (round + 1 < CodeTries) waiting = null;
+                            else if (error.RetryAt > DateTime.UtcNow.AddSeconds(10)) error.RetryAt = DateTime.UtcNow.AddSeconds(10);
+                        }
+                    if (round + 1 >= CodeTries) throw;
+                    TimeSpan nap = CodeNap(error, round);
+                    Log(url, -1, "code busy (" + error.Status + "), try " + (round + 2) + "/" + CodeTries + " in " + nap.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "s");
+                    if (held) { lane.Release(); held = false; }
+                    if (aside && side != null) { side.Release(); aside = false; }
+                    DateTime wake = DateTime.UtcNow + nap;
+                    while (DateTime.UtcNow < wake) { Check(ticket); System.Threading.Thread.Sleep(200); }
+                }
+                finally
+                {
+                    if (held) lane.Release();
+                    if (aside && side != null) side.Release();
+                }
+            }
+        }
+
+        private T SendOnce<T>(string url, object body, int timeout, string tools, Action<HttpWebRequest> sign, string parts, int ticket, string secret) where T : class
         {
             Cloud sending = Remote;
             if (sending != null && sending.Pass != null && (!sending.Pass.MaxActive || sending.PassRefused)) throw new BrainException("That Capri code has expired.", true);
