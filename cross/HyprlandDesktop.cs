@@ -102,7 +102,8 @@ namespace CapriDesktop
         internal string Query(string command) => QueryAsync(command, CancellationToken.None).GetAwaiter().GetResult();
         internal Task<string> QueryAsync(string command, CancellationToken cancellation)
         {
-            if (command != "j/clients" && command != "j/monitors" && command != "j/activewindow" && command != "j/cursorpos" && command != "j/version" && command != "j/locked")
+            // skydive v2 needs j/layers to know which shell modals are up. still read only
+            if (command != "j/clients" && command != "j/monitors" && command != "j/activewindow" && command != "j/cursorpos" && command != "j/version" && command != "j/locked" && command != "j/layers")
                 throw new ArgumentException("Only named read-only Hyprland queries are available.", nameof(command));
             return Request(command, cancellation);
         }

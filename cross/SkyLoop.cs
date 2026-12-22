@@ -46,15 +46,16 @@ namespace CapriDesktop
                 {
                     foreach (var (skill, arg) in fast)
                     {
+                        log("quick move " + skill + "(" + arg + ")");
                         runSkill(job, skill, arg, look(token), hands, book, token);
                         done.Add("skill " + skill + "(" + arg + ")");
                         moves++;
                     }
                     string fastGoal = fastCheck(fast, look(token));
-                    if (fastGoal == null) { job.SliceEnd = "done"; return "Done: " + string.Join(", then ", done) + "."; }
+                    if (fastGoal == null) { job.SliceEnd = "done"; return "Done: " + string.Join(", then ", fast.Select(f => saidLike(f.Skill, f.Arg, book))) + "."; }
                     note = fastGoal;
                 }
-                catch (SkyMiss miss) { note = "my quick move missed: " + miss.Message; }
+                catch (SkyMiss miss) { note = "my quick move missed: " + miss.Message; log("quick move missed: " + miss.Message); }
             }
 
             while (plans < MostPlans && moves < MostMoves)
@@ -76,6 +77,7 @@ namespace CapriDesktop
                 else { reply = thinking(() => Ask(SkyPlan.Rules, user, 900), hands, token); lastFrame = null; }
                 wantEyes = false;
                 plans++;
+                log("plan " + plans + ": " + (reply.Length > 300 ? reply.Substring(0, 300) + "…" : reply).Replace("\n", " "));
                 SkyPlanOut plan;
                 try { plan = SkyPlan.parse(reply); }
                 catch (InvalidOperationException bad) { note = "your last reply wasn't a usable plan (" + bad.Message + "), send just the JSON"; continue; }
@@ -95,7 +97,7 @@ namespace CapriDesktop
                     {
                         ComputerJobs.Observe(job, asAction(step), () => { doStep(job, step, planView, now, hands, book, token); return ""; });
                     }
-                    catch (SkyMiss miss) { note = "step \"" + step.what() + "\" didn't land: " + miss.Message; break; }
+                    catch (SkyMiss miss) { note = "step \"" + step.what() + "\" didn't land: " + miss.Message; log("miss: " + note); break; }
                     moves++;
                     job.TotalSteps++;
                     done.Add(step.what());
@@ -114,6 +116,9 @@ namespace CapriDesktop
         }
 
         ComputerFrame lastFrame;
+
+        // so i can read what she did in errors.txt instead of guessing
+        static void log(string what) => Brain.Log("skydive", -1, what);
 
         static string safe(Func<string> f) { try { return f?.Invoke() ?? ""; } catch (Exception) { return ""; } }
 
@@ -280,11 +285,14 @@ namespace CapriDesktop
                 int stuck = 0;
                 for (int i = 0; i < 24; i++)
                 {
+                    var sw = Stopwatch.StartNew();
                     var (x, y) = scrollSpot(v, surface);
                     handsNow.Glide(x, y, token);
+                    long glided = sw.ElapsedMilliseconds;
                     handsNow.Wheel(dir * 45);
                     pause(110, token);
                     v = look(token);
+                    if (sw.ElapsedMilliseconds > 3000) log("slow scroll step: glide " + glided + "ms, total " + sw.ElapsedMilliseconds + "ms");
                     hit = want(v);
                     if (hit != null) return hit;
                     string sig = v.sig();
@@ -363,19 +371,22 @@ namespace CapriDesktop
             if (chord != null)
             {
                 try { Press(hands, chord); } catch (UnauthorizedAccessException) { chord = null; }
-                if (chord != null && waitFor(x => x.modalOpen(name), 1400, token) != null) return;
+                // fix #9: under load the bind opens it but slow (>1.4s), and then the socket "modal x" TOGGLED it shut again lol. wait longer + recheck
+                if (chord != null && waitFor(x => x.modalOpen(name), 4000, token) != null) return;
+                if (look(token).modalOpen(name)) return;
             }
-            if (!Shell("modal " + name)) throw new SkyMiss("the shell didn't open " + name);
-            if (waitFor(x => x.modalOpen(name), 1600, token) == null) throw new SkyMiss(name + " never opened");
+            Shell("modal " + name);
+            if (waitFor(x => x.modalOpen(name), 4000, token) == null) throw new SkyMiss(name + " never opened");
         }
 
         void closeModal(string name, ISkydiveHands hands, CancellationToken token)
         {
             if (!look(token).modalOpen(name)) return;
             hands.Tap("Escape");
-            if (waitFor(x => !x.modalOpen(name), 900, token) != null) return;
+            if (waitFor(x => !x.modalOpen(name), 2500, token) != null) return;
+            if (!look(token).modalOpen(name)) return;
             Shell("modal " + name);
-            if (waitFor(x => !x.modalOpen(name), 1200, token) == null) throw new SkyMiss(name + " wouldn't close");
+            if (waitFor(x => !x.modalOpen(name), 2500, token) == null) throw new SkyMiss(name + " wouldn't close");
         }
 
         void goWs(string arg, ISkydiveHands hands, CancellationToken token)
@@ -398,22 +409,77 @@ namespace CapriDesktop
             book.Labels.TryGetValue("cfg.tab.configuration", out string cfgTab);
             SkyNode tab = v.Nodes.FirstOrDefault(n => n.Surface == "themesettings" && n.Kind == "tab" && (cfgTab == null ? n.Key.EndsWith("config", StringComparison.Ordinal) : SkyBook.flat(n.Label) == SkyBook.flat(cfgTab)));
             if (tab != null && tab.Selected != true) { var t = tab.mid(); hands.Glide(t.X, t.Y, token, touch); hands.Click("left"); pause(250, token); }
+            // fix #11: handbook timed out under load -> empty book -> she hunted for a row called "" forever.
+            // the language row is the one whose button SHOWS a language name (ENGLISH / PORTUGUÊS / РУССКИЙ) - works in any shell language
+            if (book.Langs.Count == 0) book = SkyBook.read(safe(BookJson));
+            if (book.Langs.Count == 0) throw new SkyMiss("the shell didn't tell me its languages");
+            var langNames = new HashSet<string>(book.Langs.Select(l => SkyBook.flat(l.Label)));
             book.Labels.TryGetValue("cfg.lang.label", out string rowName);
-            SkyNode row = scrollTo(x => x.Nodes.FirstOrDefault(n => n.Surface == "themesettings" && n.Kind == "btn" &&
-                (rowName != null ? SkyBook.flat(n.Row) == SkyBook.flat(rowName) : n.Key.Length > 0 && n.Code.Length == 0 && n.Label.Length > 0 && SkyBook.flat(n.Row).Contains("idioma"))), "themesettings", token);
+            log("looking for the language row (" + (rowName ?? "?") + ")");
+            SkyNode row = scrollTo(x => x.Nodes.FirstOrDefault(n => n.Surface == "themesettings" && n.Kind == "btn" && n.Code.Length == 0 &&
+                (langNames.Contains(SkyBook.flat(n.Label)) || !string.IsNullOrEmpty(rowName) && SkyBook.flat(n.Row) == SkyBook.flat(rowName))), "themesettings", token);
             if (row == null) throw new SkyMiss("I scrolled settings but never found the language row");
-            var r = row.mid();
-            hands.Glide(r.X, r.Y, token, touch);
-            hands.Click("left");
-            if (waitFor(x => x.Nodes.Any(n => n.Code.Length > 0), 1500, token) == null) throw new SkyMiss("the language list didn't open");
-            SkyNode pick = scrollTo(x => x.Nodes.FirstOrDefault(n => n.Code.Equals(code, StringComparison.OrdinalIgnoreCase)), "themesettings", token);
-            if (pick == null) throw new SkyMiss("the list has no " + code);
-            var p = pick.mid();
-            hands.Glide(p.X, p.Y, token, touch);
-            hands.Click("left");
-            if (waitFor(x => string.Equals(x.Lang, code, StringComparison.OrdinalIgnoreCase), 2500, token) == null) throw new SkyMiss("I clicked " + pick.Label + " but the shell language didn't change");
+            log("found the language row: " + row.Label);
+            string rowKey = rowName;
+            if (!clickSure(x => x.Nodes.FirstOrDefault(n => n.Surface == "themesettings" && n.Kind == "btn" && SkyBook.flat(n.Row) == SkyBook.flat(row.Row)), hands, token)) throw new SkyMiss("the language row kept moving under me");
+            if (waitFor(x => x.Nodes.Any(n => n.Code.Length > 0), 4000, token) == null) throw new SkyMiss("the language list didn't open");
+            // fix #10: clicked ENGLISH, got RUSSIAN. the list was still settling after the read, so aim, re-read, then click.
+            // and check what actually got set - if it's wrong, open the list again and fix it (2 tries)
+            for (int tries = 0; tries < 2; tries++)
+            {
+                Func<SkyView, SkyNode> want = x => x.Nodes.FirstOrDefault(n => n.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+                if (scrollTo(want, "themesettings", token) == null) throw new SkyMiss("the list has no " + code);
+                if (!clickSure(want, hands, token)) throw new SkyMiss("the " + code + " row kept moving under me");
+                SkyView after = waitFor(x => x.Lang.Length > 0 && !x.Nodes.Any(n => n.Code.Length > 0), 6000, token) ?? look(token);
+                if (string.Equals(after.Lang, code, StringComparison.OrdinalIgnoreCase)) break;
+                log("picked the wrong language (" + after.Lang + "), fixing it");
+                if (tries == 1) throw new SkyMiss("I clicked " + code + " but the shell is on " + after.Lang);
+                SkyNode again = scrollTo(x => x.Nodes.FirstOrDefault(n => n.Surface == "themesettings" && n.Kind == "btn" && n.Code.Length == 0 && n.Row.Length > 0 && x.Nodes.Count(m => m.Row == n.Row) == 1 && SkyBook.flat(n.Label) == SkyBook.flat(book.Langs.FirstOrDefault(l => l.Code == after.Lang).Label ?? "")), "themesettings", token);
+                if (again == null || !clickSure(x => x.Nodes.FirstOrDefault(n => n.Row == again.Row && n.Kind == "btn"), hands, token)) throw new SkyMiss("I picked " + after.Lang + " by mistake and couldn't reopen the list");
+                if (waitFor(x => x.Nodes.Any(n => n.Code.Length > 0), 4000, token) == null) throw new SkyMiss("the language list didn't reopen");
+            }
+            log("language is " + code + " now");
             pause(250, token);
             closeModal("themesettings", hands, token);
+        }
+
+        // aim, breathe, re-read, make sure the thing is still under the cursor, then click. re-aims up to 3x if it moved
+        bool clickSure(Func<SkyView, SkyNode> want, ISkydiveHands hands, CancellationToken token)
+        {
+            Action<double, double> touch = delegate { token.ThrowIfCancellationRequested(); };
+            for (int i = 0; i < 3; i++)
+            {
+                SkyNode n = want(look(token));
+                if (n == null) return false;
+                var m = n.mid();
+                hands.Glide(m.X, m.Y, token, touch);
+                pause(180, token);
+                SkyNode still = want(look(token));
+                if (still == null) return false;
+                if (hands.X >= still.Box.X + 2 && hands.X <= still.Box.X + still.Box.Width - 2 && hands.Y >= still.Box.Y + 2 && hands.Y <= still.Box.Y + still.Box.Height - 2)
+                {
+                    hands.Click("left");
+                    return true;
+                }
+                log("target moved under the cursor, re-aiming");
+            }
+            return false;
+        }
+
+        // what she says back after a quick move. human words, not "skill cyberLang(en)"
+        static string saidLike(string skill, string arg, SkyBook book)
+        {
+            switch (skill)
+            {
+                case "cyberLang":
+                    string name = book.Langs.FirstOrDefault(l => l.Code == arg).Label;
+                    return "CyberArch is in " + (string.IsNullOrEmpty(name) ? arg : name) + " now";
+                case "goWs": return "switched to workspace " + arg;
+                case "openApp": return "opened " + arg;
+                case "openModal": return "opened " + arg;
+                case "closeModal": return "closed " + arg;
+            }
+            return skill + " " + arg;
         }
 
         // did the quick moves land? null = yes

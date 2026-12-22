@@ -120,7 +120,7 @@ namespace CapriDesktop
             {
                 hands = Hands(job.Binding);
                 try { Announce(); } catch (Exception) { }
-                watch = WatchTakeover(delegate { Interlocked.Exchange(ref tookOver, 1); linked.Cancel(); });
+                watch = WatchTakeover(delegate { Brain.Log("skydive", -1, "takeover: input that wasn't hers, letting go"); Interlocked.Exchange(ref tookOver, 1); linked.Cancel(); });
                 handsNow = hands;
                 return diveReady ? diveLoop(job, hands, token) : Loop(job, hands, watch == null, Handbook() ?? "", token);
             }
@@ -625,14 +625,14 @@ namespace CapriDesktop
             }
         }
 
-        internal static string Ask(string request, int most = 16384)
+        internal static string Ask(string request, int most = 16384, int wait = 1500)
         {
             string path = Socket;
             if (path == null || !File.Exists(path)) return null;
             try
             {
                 using System.Net.Sockets.Socket socket = new System.Net.Sockets.Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                socket.ReceiveTimeout = 1500;
+                socket.ReceiveTimeout = wait;
                 socket.SendTimeout = 1000;
                 socket.Connect(new UnixDomainSocketEndPoint(path));
                 socket.Send(Encoding.UTF8.GetBytes(request));
@@ -640,7 +640,12 @@ namespace CapriDesktop
                 using MemoryStream reply = new MemoryStream();
                 byte[] buffer = new byte[4096];
                 int count;
-                while (reply.Length < most && (count = socket.Receive(buffer)) > 0) reply.Write(buffer, 0, count);
+                // fix #12: astal ends a reply w/ EOT (0x04) but keeps the socket open a while. waiting for close = ~10s per look. stop at EOT
+                while (reply.Length < most && (count = socket.Receive(buffer)) > 0)
+                {
+                    reply.Write(buffer, 0, count);
+                    if (Array.IndexOf(buffer, (byte)4, 0, count) >= 0) break;
+                }
                 return Encoding.UTF8.GetString(reply.ToArray()).TrimEnd('\u0004', '\n', '\r', ' ');
             }
             catch (Exception) { return null; }
@@ -705,23 +710,46 @@ namespace CapriDesktop
         // one cheap look: shell tree + layers always, the app's at-spi tree only when no shell modal is on top
         internal static SkyView readView(HyprlandDesktop desktop, ArchComputer desk)
         {
+            var took = Stopwatch.StartNew();
             ComputerSnapshot snap = desk.Observe();
+            long observed = took.ElapsedMilliseconds;
             var v = new SkyView { Snap = snap, App = snap.Target.App ?? "", Ws = snap.Target.Workspace, Screen = snap.Output.Area };
             v.Boxes = SkyTree.layerBoxes(desktop.Query("j/layers"));
             v.Layers = v.Boxes.Keys.ToList();
-            v.Lang = SkyTree.readShell(Ask("uitree", 1 << 20), v.Boxes, v.Nodes);
+            // fix #8: under load the shell takes >1.5s to answer and a blank tree = "no buttons" = she scrolls blind and gives up.
+            // wait longer, and if a modal layer is up but the tree came back empty, ask again
+            bool modalUp = v.Layers.Any(l => l.StartsWith("modal_", StringComparison.Ordinal));
+            for (int i = 0; i < 3; i++)
+            {
+                string tree = Ask("uitree", 1 << 20, 5000);
+                if (!string.IsNullOrWhiteSpace(tree) && tree.TrimStart().StartsWith("{", StringComparison.Ordinal))
+                {
+                    var got = new List<SkyNode>();
+                    var open = new HashSet<string>();
+                    string lang = SkyTree.readShell(tree, v.Boxes, got, open);
+                    if (!modalUp || got.Count > 0 || i == 2) { v.Lang = lang; v.Nodes.AddRange(got); v.ShellOpen = open; break; }
+                }
+                Thread.Sleep(120);
+            }
             if (!v.modals().Any() && v.App != "desktop")
             {
                 v.AppTreeTried = true;
                 try { SkyTree.readApp(Elements(snap), v.App, v.Nodes); } catch (Exception) { }
             }
             SkyTree.number(v);
+            if (took.ElapsedMilliseconds > 1500) Brain.Log("skydive", -1, "slow look: " + took.ElapsedMilliseconds + "ms (hyprland " + observed + "ms)");
             return v;
         }
 
         internal static ISkydiveHands Open(HyprlandDesktop desktop, ComputerSnapshot source, CancellationToken token)
         {
-            HyprlandSnapshot snapshot = desktop.CaptureSnapshotAsync(token).GetAwaiter().GetResult();
+            // fix #7: the strict action snapshot dies on every window-title tick (terminals!). hands only need the monitor layout
+            HyprlandSnapshot snapshot = null;
+            for (int i = 0; snapshot == null; i++)
+            {
+                try { snapshot = desktop.ObserveSnapshotAsync(token).GetAwaiter().GetResult(); }
+                catch (Exception e) when (i < 8 && SkydiveRunner.Churn(e)) { if (token.WaitHandle.WaitOne(60)) token.ThrowIfCancellationRequested(); }
+            }
             return NativeHands.Open(NativeHands.LayoutOf(snapshot.Outputs), new Avalonia.Point(source.PointerX, source.PointerY));
         }
     }

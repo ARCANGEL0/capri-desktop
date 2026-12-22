@@ -4257,11 +4257,16 @@ namespace CapriDesktop
             string session = go ? (job || routing ? NewOpenCodeSession() : GoSession("provider:" + address, key)) : null;
             Action<HttpWebRequest> sign = string.IsNullOrEmpty(key) ? null : new Action<HttpWebRequest>(delegate(HttpWebRequest request) { SignServer(request, key, session); });
             CompletionReply reply;
+#if CROSS
+            bool knownResponses;
+            lock (responsesOnly) knownResponses = responsesOnly.Contains(address + "|" + (named ?? model));
+            if (knownResponses) return Responses(address, named ?? model, messages, parts, asking.Limit, listed, sign, calls);
+#endif
             try { reply = Send<CompletionReply>(target, asking, 180000, listed, sign, parts, ticket, key); }
             catch (BrainException error)
             {
 #if CROSS
-                if (WantsResponses(error)) return Responses(address, named ?? model, messages, parts, asking.Limit, listed, sign, calls);
+                if (WantsResponses(error)) { lock (responsesOnly) responsesOnly.Add(address + "|" + (named ?? model)); return Responses(address, named ?? model, messages, parts, asking.Limit, listed, sign, calls); }
 #endif
                 if (level == ThinkingLevels.Default || pick.Extra != null || !Refused(error)) throw;
                 asking.Effort = null;
@@ -4294,6 +4299,9 @@ namespace CapriDesktop
 #if CROSS
         // fix #5: some litellm models (ar-gpt-6.1-sol & co) only speak /v1/responses, chat/completions just 400s.
         // so when the server says so, redo the same turn there. tools get flattened to the responses shape
+        // models that already told us they're responses-only, so we skip the 10s chat/completions 400 next time
+        private static readonly HashSet<string> responsesOnly = new HashSet<string>();
+
         internal static bool WantsResponses(BrainException e) => ((e.Message ?? "") + " " + (e.Detail ?? "")).IndexOf("/v1/responses", StringComparison.Ordinal) >= 0;
 
         private string Responses(string address, string model, List<ChatMessage> messages, string parts, int limit, string listed, Action<HttpWebRequest> sign, List<KeyValuePair<string, ToolArguments>> calls)

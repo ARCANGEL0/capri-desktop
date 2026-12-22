@@ -7099,6 +7099,7 @@ namespace CapriDesktop
             if (phone == null && handed == null && !crisis) SquadHeard(text, ref handed);
             if (phone == null) EmoteOnMention(text, fromVoice);
             if (phone == null && handed == null) ScannerHeard(text, ref handed);
+            if (phone == null && handed == null && modSendDepth == 0) SkyHeard(text, ref handed);
             string typed = phone == null ? null : phone.Typed;
             string input = typed ?? text;
             if (phone == null && modSendDepth > 0 && RemoteJobReply(input, true)) return;

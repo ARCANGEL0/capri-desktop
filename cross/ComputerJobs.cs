@@ -366,6 +366,9 @@ namespace CapriDesktop
         {
             ComputerJob held;
             lock (gate) held = pending;
+            // debug(skydive): who keeps killing her jobs mid-run? log the caller when one is actually running
+            bool live; lock (gate) live = running != null;
+            if (live) Brain.Log("screen job", -1, "stopped by " + string.Join(" < ", new System.Diagnostics.StackTrace(1).GetFrames().Take(5).Select(f => f.GetMethod()?.DeclaringType?.Name + "." + f.GetMethod()?.Name)));
             SelfJobs.Stop();
             Eyes.Stop();
             lock (gate)
@@ -515,7 +518,7 @@ namespace CapriDesktop
                         Elements = SkydiveDesk.Elements, Surfaces = () => SkydiveDesk.Surfaces(desktop), Shell = SkydiveDesk.Shell, Handbook = SkydiveDesk.Handbook,
                         Settle = SkydiveRunner.Calm, WatchTakeover = tookOver => Takeover.Watch(tookOver), Announce = SkydiveDesk.Announce,
                         ReadView = () => SkydiveDesk.readView(desktop, desk), Ask = (system, user, limit) => vision.Ask(system, user, limit),
-                        Peek = (jpeg, system, instruction) => vision.See(jpeg, system, instruction, 1200), BookJson = () => SkydiveDesk.Ask("handbook", 1 << 18),
+                        Peek = (jpeg, system, instruction) => vision.See(jpeg, system, instruction, 1200), BookJson = () => SkydiveDesk.Ask("handbook", 1 << 18, 6000) ?? SkydiveDesk.Ask("handbook", 1 << 18, 6000),
                         OpenApp = app => Hands.Do("open_app", new ToolArguments { Name = app }), OpenSite = site => Hands.Do("open_website", new ToolArguments { Site = site }),
                     };
                     diver.CheckAccount(job);
@@ -558,9 +561,9 @@ namespace CapriDesktop
                 }
                 finally { Volatile.Write(ref escape, null); Volatile.Write(ref macEscape, null); InControl.End(); }
             }
-            catch (OperationCanceledException) { state = "stopped"; return "I stopped the screen job and released its input. Any last effect still needs checking."; }
+            catch (OperationCanceledException stopped) { state = "stopped"; Brain.Log("screen job", -1, "cancelled: " + stopped.Message + " | outer " + cancel.IsCancellationRequested + " | at " + string.Join(" < ", (stopped.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))); return "I stopped the screen job and released its input. Any last effect still needs checking."; }
             catch (BrainException error) when (vision != null) { return "I couldn't see your screen, so nothing was clicked: " + DecisionSight.Name(vision.Current) + " said \"" + error.Message + "\". Tell them plainly that their screen-reading model is failing and they can pick another Decision model in Mainframe > SET ONCE > BRAIN."; }
-            catch (Exception error) { return "I stopped the screen job: " + error.Message + " No action was retried."; }
+            catch (Exception error) { Brain.Log("screen job", -1, "failed: " + error.GetType().Name + ": " + error.Message + " | at " + string.Join(" < ", (error.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))); return "I stopped the screen job: " + error.Message + " No action was retried."; }
             finally
             {
                 if (!test) Chores.Parked();

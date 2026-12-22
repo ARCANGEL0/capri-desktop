@@ -32,8 +32,11 @@ namespace CapriDesktop
         public ComputerRect Screen;
         public bool AppTreeTried;
 
-        public bool modalOpen(string name) => Layers.Contains("modal_" + name);
-        public IEnumerable<string> modals() => Layers.Where(l => l.StartsWith("modal_", StringComparison.Ordinal)).Select(l => l.Substring(6));
+        // fix #13: the layer hangs around while the close anim plays, so Esc looked like it failed and the toggle re-opened it.
+        // trust the shell's own open flag when we got a tree, layers only as a fallback
+        public HashSet<string> ShellOpen;
+        public bool modalOpen(string name) => ShellOpen != null ? ShellOpen.Contains(name) : Layers.Contains("modal_" + name);
+        public IEnumerable<string> modals() => ShellOpen ?? (IEnumerable<string>)Layers.Where(l => l.StartsWith("modal_", StringComparison.Ordinal)).Select(l => l.Substring(6));
 
         // cheap fingerprint so scrolling knows when nothing moves anymore
         // fix #6: toggles all say "ON" in the same spots, only the row titles move. sig w/o rows thought the list was stuck
@@ -72,7 +75,7 @@ namespace CapriDesktop
         static string str(JsonElement e, string name) => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 
         // cyberarch uitree -> nodes in screen px. modal boxes are plane px, layer tells where + how big
-        internal static string readShell(string json, Dictionary<string, ComputerRect> layers, List<SkyNode> into)
+        internal static string readShell(string json, Dictionary<string, ComputerRect> layers, List<SkyNode> into, HashSet<string> open = null)
         {
             if (string.IsNullOrWhiteSpace(json) || !json.TrimStart().StartsWith("{", StringComparison.Ordinal)) return "";
             string lang = "";
@@ -85,6 +88,7 @@ namespace CapriDesktop
                 {
                     string name = str(m, "name");
                     if (!(m.TryGetProperty("open", out JsonElement o) && o.ValueKind == JsonValueKind.True)) continue;
+                    open?.Add(name);
                     if (!layers.TryGetValue("modal_" + name, out ComputerRect at) || at.Width <= 0) continue;
                     double pw = m.TryGetProperty("w", out JsonElement w) ? w.GetDouble() : at.Width;
                     double ph = m.TryGetProperty("h", out JsonElement h) ? h.GetDouble() : at.Height;
