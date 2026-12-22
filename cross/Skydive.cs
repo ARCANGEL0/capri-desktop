@@ -708,13 +708,14 @@ namespace CapriDesktop
         }
 
         // one cheap look: shell tree + layers always, the app's at-spi tree only when no shell modal is on top
-        internal static SkyView readView(HyprlandDesktop desktop, ArchComputer desk)
+        internal static SkyView readView(HyprlandDesktop desktop, ArchComputer desk, bool appTree = true)
         {
             var took = Stopwatch.StartNew();
             ComputerSnapshot snap = desk.Observe();
             long observed = took.ElapsedMilliseconds;
             var v = new SkyView { Snap = snap, App = snap.Target.App ?? "", Ws = snap.Target.Workspace, Screen = snap.Output.Area };
             v.Boxes = SkyTree.layerBoxes(desktop.Query("j/layers"));
+            long layered = took.ElapsedMilliseconds;
             v.Layers = v.Boxes.Keys.ToList();
             // fix #8: under load the shell takes >1.5s to answer and a blank tree = "no buttons" = she scrolls blind and gives up.
             // wait longer, and if a modal layer is up but the tree came back empty, ask again
@@ -731,13 +732,14 @@ namespace CapriDesktop
                 }
                 Thread.Sleep(120);
             }
-            if (!v.modals().Any() && v.App != "desktop")
+            long treed = took.ElapsedMilliseconds;
+            if (appTree && !v.modals().Any() && v.App != "desktop")
             {
                 v.AppTreeTried = true;
                 try { SkyTree.readApp(Elements(snap), v.App, v.Nodes); } catch (Exception) { }
             }
             SkyTree.number(v);
-            if (took.ElapsedMilliseconds > 1500) Brain.Log("skydive", -1, "slow look: " + took.ElapsedMilliseconds + "ms (hyprland " + observed + "ms)");
+            if (took.ElapsedMilliseconds > 1500) Brain.Log("skydive", -1, "slow look: " + took.ElapsedMilliseconds + "ms (hyprland " + observed + "ms, layers " + (layered - observed) + "ms, uitree " + (treed - layered) + "ms, app " + (took.ElapsedMilliseconds - treed) + "ms)");
             return v;
         }
 

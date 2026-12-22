@@ -83,6 +83,7 @@ namespace CapriDesktop
         // fast path. exact asks run w/ zero model calls (stole the idea from freefall/opensky's local grammar)
         static readonly Regex Change = new Regex(@"(?i)\b(change|switch|set|put|make|muda|mude|mudar|troca|troque|trocar|altera|altere|alterar|p[oõ]e|coloca|deixa)\b");
         static readonly Regex Lang = new Regex(@"(?i)\b(language|idioma|l[ií]ngua)\b.*?\b(to|para|pra|em|in)\s+(o\s+|a\s+)?(?<lang>[\p{L}]{2,})");
+        static readonly Regex Theme = new Regex(@"(?i)\b(theme|tema|palette|paleta|color scheme|esquema de cores)\b.*?\b(to|para|pra)\s+(o\s+|a\s+|the\s+)?[""'‘’“”]?(?<name>[\p{L}\p{N}][\p{L}\p{N} _-]*?)[""'‘’“”]?\s*(?:,|\.|!|\?|$|\b(por favor|please|pls|agora|now)\b)");
         static readonly Regex OpenOnWs = new Regex(@"(?i)\b(open|launch|start|abre|abra|abrir|inicia)\s+(o\s+|a\s+|the\s+|my\s+|meu\s+|minha\s+)?(?<app>[\p{L}\p{N} .+_-]+?)\s+(on|in|no|na|em)\s+(the\s+|o\s+|a\s+)?(workspace|área de trabalho|area de trabalho|ws|desktop)\s*(?<ws>\d{1,2})\b");
         static readonly Regex GoWs = new Regex(@"(?i)\b(go to|switch to|vai para|v[aá] pra|vai pra|muda para|mude para|troca para)\s+(the\s+|o\s+|a\s+)?(workspace|área de trabalho|area de trabalho|ws)\s*(?<ws>\d{1,2})\b");
 
@@ -96,6 +97,8 @@ namespace CapriDesktop
                 string code = book.langCode(m.Groups["lang"].Value);
                 if (code != null) { moves.Add(("cyberLang", code)); return moves; }
             }
+            m = Theme.Match(asked);
+            if (m.Success && Change.IsMatch(asked) && !Lang.IsMatch(asked)) { moves.Add(("cyberTheme", m.Groups["name"].Value.Trim())); return moves; }
             m = OpenOnWs.Match(asked);
             if (m.Success) { moves.Add(("goWs", m.Groups["ws"].Value)); moves.Add(("openApp", m.Groups["app"].Value.Trim())); return moves; }
             m = GoWs.Match(asked);

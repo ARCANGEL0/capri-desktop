@@ -103,10 +103,10 @@ namespace CapriDesktop
             HoloCallView view = liveCall.Canvas.View;
             view.Listening = Listening;
             view.Level = HearingLive;
-            view.Thinking = !Listening && Talk.Thinks;
-            view.Speaking = !Listening && !Talk.Thinks && (Talk.Aloud || Talk.Reply != null && !Talk.Done);
-            view.Caption = null;
-            view.Mouth = Talk.MouthCell(Now);
+            view.Thinking = !Listening && Talk.Thinks && !Narrating;
+            view.Speaking = !Listening && (Narrating || !Talk.Thinks && (Talk.Aloud || Talk.Reply != null && !Talk.Done));
+            view.Caption = NarrationCaption;
+            view.Mouth = Narrating ? -1 : Talk.MouthCell(Now);
             view.Elapsed = TimeSpan.FromSeconds(Math.Max(0, Now - conversationStarted));
             liveCall.Canvas.Advance(Now);
             if (IsVisible) Hide();

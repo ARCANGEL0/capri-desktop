@@ -53,7 +53,7 @@ const MARGIN_L = 30, MARGIN_T = 170
 const plane = makePlane({ w: TOTALW, h: H, yaw: -16, pitch: 5, roll: 1, focal: 1600, dist: 1600, pad: 26 })
 const clamp = (n: number) => Math.max(0, Math.min(1, n))
 
-type Line = { who: "her" | "you"; text: string; pending?: boolean; born: number }
+type Line = { who: "her" | "you"; text: string; pending?: boolean; typing?: string; born: number }
 
 let win: any = null, area: any = null, loop: any = null, poll: any = null, blink: any = null, icon: any = null
 let visible = false, panelIntro = 0, animProg = 0, lastActivity = 0
@@ -114,7 +114,7 @@ const keycap = (ctx: any, u: number, v: number, label: string, a: number) => {
 }
 
 const layoutOf = (l: Line) => {
-    const body = l.text || "//"
+    const body = l.text || (l.typing !== undefined ? " " : "//")
     const idealW = 100 + Math.min(body.length * 4, 286)
     const fw = Math.min(W - 70, Math.max(117, idealW - 3))
     const cpl = Math.max(4, Math.floor((fw - 12) / 8))
@@ -352,6 +352,11 @@ const kick = () => {
         if (!visible && panelIntro > 0) panelIntro = sm ? Math.max(0, panelIntro - 0.06) : 0
         if (visible && animProg < 1) animProg = sm ? Math.min(1, animProg + 0.02) : 1
         if (!visible) animProg = sm ? Math.max(0, animProg - 0.06) : 0
+        for (const l of lines) if (l.typing !== undefined) {
+            const step = l.typing.length - l.text.length > 120 ? 3 : 1
+            l.text = l.typing.slice(0, l.text.length + step)
+            if (l.text.length >= l.typing.length) { l.text = l.typing; delete l.typing }
+        }
         glitchTimer++
         glitchPhase += 0.3
         if (sm && glitchTimer > 120 + Math.random() * 300 && lines.length > 0) {
@@ -373,7 +378,7 @@ const kick = () => {
         if (headerDistort > 0) headerDistort *= 0.68
         area?.queue_draw()
         const animating = (visible && panelIntro < 1) || (!visible && panelIntro > 0) || animProg > 0.01 && !visible || (visible && animProg < 1)
-            || hShiftBands.length > 0 || glitchBlocks.length > 0 || waiting || lines.some(l => l.born && Date.now() - l.born < 400)
+            || hShiftBands.length > 0 || glitchBlocks.length > 0 || waiting || lines.some(l => l.typing !== undefined || l.born && Date.now() - l.born < 400)
         if (!animating && Date.now() - lastActivity > 400) { loop.cancel(); loop = null }
         if (!visible && panelIntro <= 0 && win) win.visible = false
     })
@@ -383,7 +388,7 @@ const finish = () => {
     poll?.cancel(); poll = null
     waiting = false
     const last = lines[lines.length - 1]
-    if (last?.pending) { if (!last.text) lines.pop(); else last.pending = false }
+    if (last?.pending) { if (!last.text && last.typing === undefined) lines.pop(); else last.pending = false }
     kick()
 }
 
@@ -394,28 +399,38 @@ const send = async () => {
     lines.push({ who: "you", text, born: Date.now() }, { who: "her", text: "", pending: true, born: Date.now() })
     kick()
     const answer = (r: any) => String(r?.full ?? (r?.done ? r?.text : "") ?? "")
-    let before = ""
-    try { before = answer(await post({ kind: "reply" })) } catch {}
+    let before = "", liveSeen = 0
+    try { const r0 = await post({ kind: "reply" }); before = answer(r0); liveSeen = Number(r0?.liveSeq ?? 0) } catch {}
     try {
         const ok = await post({ kind: "hear", text, chat: true })
         if (!ok?.ok) throw new Error("refused")
     } catch { finish(); return }
-    let seen = false, quietSince = 0
+    let seen = false, quietSince = 0, misses = 0
     const started = Date.now()
     poll = interval(250, () => {
         post({ kind: "reply" }).then((r) => {
             const said = answer(r)
             if (r?.thinking) { seen = true; quietSince = 0 }
+            const seq = Number(r?.liveSeq ?? 0), live: string[] = Array.isArray(r?.live) ? r.live : []
+            if (seq > liveSeen) {
+                const fresh = live.slice(Math.max(0, live.length - (seq - liveSeen)))
+                liveSeen = seq
+                const at = lines.length && lines[lines.length - 1].pending ? lines.length - 1 : lines.length
+                lines.splice(at, 0, ...fresh.filter((t) => typeof t === "string" && t.trim()).map((t) => ({ who: "her" as const, text: "", typing: t.trim().replace(/\s+/g, " "), born: Date.now() })))
+                stick = true
+            }
+            if (r?.stale) { misses = 0; kick(); return }
             if (said && (seen || said !== before)) {
                 const last = lines[lines.length - 1]
-                if (last?.pending) last.text = said.replace(/\s+/g, " ")
+                if (last?.pending) { last.typing = said.replace(/\s+/g, " "); last.text = "" }
                 finish()
             } else if (seen && !r?.thinking && !said) {
                 if (!quietSince) quietSince = Date.now()
                 else if (Date.now() - quietSince > 2000) finish()
-            } else if (Date.now() - started > 120000) finish()
+            } else if (!r?.thinking && Date.now() - started > 120000 || Date.now() - started > 1200000) finish()
             kick()
-        }).catch(() => { if (Date.now() - started > 15000) finish() })
+            misses = 0
+        }).catch(() => { if (++misses > 120) finish() })
     })
 }
 

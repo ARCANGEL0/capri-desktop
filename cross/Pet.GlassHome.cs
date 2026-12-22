@@ -51,8 +51,9 @@ namespace CapriDesktop
             return new HoloCallView
             {
                 Listening = Listening,
-                Thinking = !Listening && Talk.Thinks,
-                Speaking = !Listening && !Talk.Thinks && (Talk.Aloud || Talk.Reply != null && !Talk.Done),
+                Thinking = !Listening && Talk.Thinks && !Narrating,
+                Speaking = !Listening && (Narrating || !Talk.Thinks && (Talk.Aloud || Talk.Reply != null && !Talk.Done)),
+                Caption = NarrationCaption,
                 Elapsed = TimeSpan.FromSeconds(conversing ? Math.Max(0, Now - conversationStarted) : 0)
             };
         }

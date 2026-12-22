@@ -25,6 +25,7 @@ namespace CapriDesktop
             if (!OperatingSystem.IsLinux()) return;
             ComputerJobs.FastHands = delegate { return !Saved.SlowHands; };
             ComputerJobs.Skydive = delegate { return Saved.Skydive; };
+            ComputerJobs.Narrate = Narrate;
             SetUpDecision();
             DeskHands.Current = delegate { return Desk; };
             Avalonia.Threading.Dispatcher.UIThread.Post(WrapCursor);

@@ -316,6 +316,7 @@ namespace CapriDesktop
         internal static bool Active { get { lock (gate) return running != null; } }
         internal static Func<bool> FastHands = delegate { return true; };
         internal static Func<bool> Skydive = delegate { return false; };
+        internal static Action<string> Narrate;
         internal static Func<bool> GamesDecide = delegate { return false; };
         internal static bool GameRunning { get { lock (gate) return running != null && gameRunning; } }
         internal static bool StreamRunning { get { lock (gate) return running != null && streamRunning; } }
@@ -517,9 +518,10 @@ namespace CapriDesktop
                         Hands = source => SkydiveDesk.Open(desktop, source, cancel.Token),
                         Elements = SkydiveDesk.Elements, Surfaces = () => SkydiveDesk.Surfaces(desktop), Shell = SkydiveDesk.Shell, Handbook = SkydiveDesk.Handbook,
                         Settle = SkydiveRunner.Calm, WatchTakeover = tookOver => Takeover.Watch(tookOver), Announce = SkydiveDesk.Announce,
-                        ReadView = () => SkydiveDesk.readView(desktop, desk), Ask = (system, user, limit) => vision.Ask(system, user, limit),
+                        ReadView = () => SkydiveDesk.readView(desktop, desk), ReadQuick = () => SkydiveDesk.readView(desktop, desk, false), Ask = (system, user, limit) => vision.Ask(system, user, limit),
                         Peek = (jpeg, system, instruction) => vision.See(jpeg, system, instruction, 1200), BookJson = () => SkydiveDesk.Ask("handbook", 1 << 18, 6000) ?? SkydiveDesk.Ask("handbook", 1 << 18, 6000),
                         OpenApp = app => Hands.Do("open_app", new ToolArguments { Name = app }), OpenSite = site => Hands.Do("open_website", new ToolArguments { Site = site }),
+                        Say = line => Narrate?.Invoke(line),
                     };
                     diver.CheckAccount(job);
                     try

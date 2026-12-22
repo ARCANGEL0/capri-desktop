@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -17,13 +18,14 @@ namespace CapriDesktop
     // fix #3: smooth - no screenshot/think between steps, just a tree read (ms) + a tiny human pause
     internal sealed partial class SkydiveRunner
     {
-        internal Func<SkyView> ReadView;
+        internal Func<SkyView> ReadView, ReadQuick;
         internal Func<string, string, int, string> Ask;
         internal Func<byte[], string, string, string> Peek;
         internal Func<string> BookJson = delegate { return ""; };
         internal Func<string, string> OpenApp = delegate { return "Apps can't be opened here."; };
         internal Func<string, string> OpenSite = delegate { return "Sites can't be opened here."; };
         internal Action<int> Nap;
+        internal Action<string> Say;
         internal bool Classic;
         internal const int MostPlans = 6, MostMoves = 40;
         readonly Random rnd = new Random();
@@ -33,6 +35,8 @@ namespace CapriDesktop
         string diveLoop(ComputerJob job, ISkydiveHands hands, CancellationToken token)
         {
             SkyBook book = SkyBook.read(safe(BookJson));
+            saidLast = null;
+            var startModals = new HashSet<string>(glance(token).modals());
             var done = new List<string>();
             string note = null;
             bool wantEyes = false;
@@ -51,8 +55,8 @@ namespace CapriDesktop
                         done.Add("skill " + skill + "(" + arg + ")");
                         moves++;
                     }
-                    string fastGoal = fastCheck(fast, look(token));
-                    if (fastGoal == null) { job.SliceEnd = "done"; return "Done: " + string.Join(", then ", fast.Select(f => saidLike(f.Skill, f.Arg, book))) + "."; }
+                    string fastGoal = fastCheck(fast, glance(token));
+                    if (fastGoal == null) { tidy(job, startModals, hands, token); job.SliceEnd = "done"; return "Done: " + string.Join(", then ", fast.Select(f => saidLike(f.Skill, f.Arg, book))) + "."; }
                     note = fastGoal;
                 }
                 catch (SkyMiss miss) { note = "my quick move missed: " + miss.Message; log("quick move missed: " + miss.Message); }
@@ -84,12 +88,21 @@ namespace CapriDesktop
                 SkyPlanOut plan;
                 try { plan = SkyPlan.parse(reply); }
                 catch (InvalidOperationException bad) { note = "your last reply wasn't a usable plan (" + bad.Message + "), send just the JSON"; continue; }
+                if (plan.Steps[0].Do != "done" && plan.Steps[0].Do != "ask") tell(plan.Say);
 
                 SkyView planView = v;
+                int ran = 0;
+                string proof = null;
                 foreach (SkyStep step in plan.Steps)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (step.Do == "done") { job.SliceEnd = "done"; return string.IsNullOrWhiteSpace(step.Say) ? "Done." : step.Say; }
+                    if (step.Do == "done" && ran > 0 && !proves(proof))
+                    {
+                        note = "you put done right after acting, without an expect that proves the goal; the list is fresh now - say done only if it shows the goal is met, else do the rest";
+                        log("held a done that nothing proved yet");
+                        break;
+                    }
+                    if (step.Do == "done") { tidy(job, startModals, hands, token); job.SliceEnd = "done"; return string.IsNullOrWhiteSpace(step.Say) ? "Done." : step.Say; }
                     if (step.Do == "ask") { job.SliceEnd = "ask"; return string.IsNullOrWhiteSpace(step.Say) ? "What should I do next?" : step.Say; }
                     if (step.Do == "look") { wantEyes = true; break; }
                     SkyView now = look(token);
@@ -102,12 +115,25 @@ namespace CapriDesktop
                     }
                     catch (SkyMiss miss) { note = "step \"" + step.what() + "\" didn't land: " + miss.Message; log("miss: " + note); break; }
                     moves++;
+                    ran++;
+                    proof = step.Expect;
                     job.TotalSteps++;
                     done.Add(step.what());
                     job.Steps.Add(step.what());
                     if (!string.IsNullOrWhiteSpace(step.Expect))
                     {
                         string off = expectHolds(step.Expect, token);
+                        if (off != null && (step.Do == "click" || step.Do == "dbl") && Regex.IsMatch(step.Expect, @"^\s*(on|seen)\s*:", RegexOptions.IgnoreCase))
+                        {
+                            SkyView after = glance(token);
+                            string shut = now.modals().FirstOrDefault(m => !after.modalOpen(m));
+                            if (shut != null)
+                            {
+                                log("the " + shut + " modal closed itself after " + step.what() + ", counting it as applied");
+                                done.Add("(the " + shut + " modal closed by itself right after that click - the shell applied the pick)");
+                                off = null;
+                            }
+                        }
                         if (off != null) { note = "after \"" + step.what() + "\" I expected " + step.Expect + " but " + off; break; }
                     }
                     breath(token);
@@ -123,14 +149,42 @@ namespace CapriDesktop
         // so i can read what she did in errors.txt instead of guessing
         static void log(string what) => Brain.Log("skydive", -1, what);
 
+        string saidLast;
+
+        static bool proves(string expect) => !string.IsNullOrWhiteSpace(expect) && Regex.IsMatch(expect, @"^\s*(on|lang|open|closed|app)\s*:", RegexOptions.IgnoreCase);
+
+        void tell(string line)
+        {
+            line = (line ?? "").Trim();
+            if (line.Length == 0 || line == saidLast) return;
+            saidLast = line;
+            try { Say?.Invoke(line); } catch (Exception) { }
+        }
+
+        static readonly Regex KeepOpen = new Regex(@"(?i)\b(open|show|leave|keep|abr[aei]r?|abre|mostr[ae]r?|deix[ae]r?|mant[eé]m)\b");
+
+        void tidy(ComputerJob job, HashSet<string> startModals, ISkydiveHands hands, CancellationToken token)
+        {
+            if (KeepOpen.IsMatch(job.Asked ?? job.Task ?? "")) return;
+            foreach (string m in glance(token).modals().Where(m => !startModals.Contains(m)).ToList())
+            {
+                try { closeModal(m, hands, token); log("closed " + m + " on the way out"); }
+                catch (SkyMiss miss) { log("couldn't tidy " + m + ": " + miss.Message); }
+            }
+        }
+
         static string safe(Func<string> f) { try { return f?.Invoke() ?? ""; } catch (Exception) { return ""; } }
 
-        SkyView look(CancellationToken token)
+        SkyView look(CancellationToken token) => read(ReadView, token);
+
+        SkyView glance(CancellationToken token) => read(ReadQuick ?? ReadView, token);
+
+        SkyView read(Func<SkyView> reader, CancellationToken token)
         {
             for (int i = 0; ; i++)
             {
                 token.ThrowIfCancellationRequested();
-                try { return ReadView(); }
+                try { return reader(); }
                 catch (Exception e) when (i < 6 && Churn(e)) { if (token.WaitHandle.WaitOne(60)) token.ThrowIfCancellationRequested(); }
             }
         }
@@ -218,8 +272,8 @@ namespace CapriDesktop
                 case "scroll":
                 {
                     (int X, int Y) at;
-                    if (step.Id > 0 || !string.IsNullOrEmpty(step.Label)) at = aim(step, planView, now, token);
-                    else at = (now.Screen.X + now.Screen.Width / 2, now.Screen.Y + now.Screen.Height / 2);
+                    try { at = step.Id > 0 || !string.IsNullOrEmpty(step.Label) ? aim(step, planView, now, token) : scrollSpot(now, now.modals().FirstOrDefault()); }
+                    catch (SkyMiss) { at = scrollSpot(now, now.modals().FirstOrDefault()); }
                     hands.Glide(at.X, at.Y, token, touch);
                     hands.Wheel(step.Amount * 15);
                     return;
@@ -251,9 +305,11 @@ namespace CapriDesktop
             int colon = expect.IndexOf(':');
             if (colon > 0) { kind = expect.Substring(0, colon).Trim().ToLowerInvariant(); arg = expect.Substring(colon + 1).Trim(); }
             SkyView v = null;
-            for (int i = 0; i < 10; i++)
+            var clock = Stopwatch.StartNew();
+            bool shellOnly = kind is "open" or "closed" or "lang" or "app";
+            for (int i = 0; i < 2 || clock.ElapsedMilliseconds < 2500; i++)
             {
-                v = look(token);
+                v = shellOnly ? glance(token) : look(token);
                 bool ok = kind switch
                 {
                     "open" => v.modalOpen(arg),
@@ -327,7 +383,7 @@ namespace CapriDesktop
             SkyView v;
             do
             {
-                v = look(token);
+                v = glance(token);
                 if (ok(v)) return v;
                 pause(120, token);
             } while (sw.ElapsedMilliseconds < ms);
@@ -362,6 +418,7 @@ namespace CapriDesktop
                     if (scrollTo(x => SkyTree.find(x, arg), v.modals().FirstOrDefault(), token) == null) throw new SkyMiss("scrolled but never saw " + arg);
                     return;
                 case "cyberLang": cyberLang(arg, hands, book, token); return;
+                case "cyberTheme": cyberTheme(arg, hands, book, token); return;
             }
             throw new SkyMiss("I don't have a move called " + name);
         }
@@ -384,10 +441,10 @@ namespace CapriDesktop
 
         void closeModal(string name, ISkydiveHands hands, CancellationToken token)
         {
-            if (!look(token).modalOpen(name)) return;
+            if (!glance(token).modalOpen(name)) return;
             hands.Tap("Escape");
             if (waitFor(x => !x.modalOpen(name), 2500, token) != null) return;
-            if (!look(token).modalOpen(name)) return;
+            if (!glance(token).modalOpen(name)) return;
             Shell("modal " + name);
             if (waitFor(x => !x.modalOpen(name), 2500, token) == null) throw new SkyMiss(name + " wouldn't close");
         }
@@ -401,6 +458,42 @@ namespace CapriDesktop
         }
 
         // "muda meu idioma": open settings, scroll to the language row, open the picker, pick, close. all by tree
+        static string themeName(SkyNode n) => SkyBook.flat(SkyTree.clean(n.Label).Replace("★", "").Trim());
+
+        void cyberTheme(string name, ISkydiveHands hands, SkyBook book, CancellationToken token)
+        {
+            string want = SkyBook.flat((name ?? "").Replace("★", "").Trim());
+            if (want.Length == 0) throw new SkyMiss("which theme?");
+            Action<double, double> touch = delegate { token.ThrowIfCancellationRequested(); };
+            Func<SkyView, SkyNode> pick = x =>
+            {
+                var btns = x.Nodes.Where(n => n.Surface == "themesettings" && n.Kind == "btn" && n.Row.Length == 0 && n.Code.Length == 0).ToList();
+                return btns.FirstOrDefault(n => themeName(n) == want)
+                    ?? btns.FirstOrDefault(n => themeName(n).Length >= 4 && (want.StartsWith(themeName(n), StringComparison.Ordinal) || themeName(n).StartsWith(want.Split(' ')[0], StringComparison.Ordinal) && want.Split(' ')[0].Length >= 4));
+            };
+            openModal("themesettings", hands, book, token);
+            SkyView v = look(token);
+            SkyNode hit = pick(v);
+            if (hit == null)
+            {
+                book.Labels.TryGetValue("cfg.tab.colors", out string colorsTab);
+                SkyNode tab = v.Nodes.FirstOrDefault(n => n.Surface == "themesettings" && n.Kind == "tab" && (colorsTab == null ? n.Key.IndexOf("color", StringComparison.OrdinalIgnoreCase) >= 0 : SkyBook.flat(n.Label) == SkyBook.flat(colorsTab)));
+                if (tab == null) throw new SkyMiss("I couldn't find the colors tab");
+                var t = tab.mid();
+                hands.Glide(t.X, t.Y, token, touch);
+                hands.Click("left");
+                hit = pick(waitFor(x => pick(x) != null, 5000, token) ?? look(token)) ?? scrollTo(pick, "themesettings", token);
+                if (hit == null) throw new SkyMiss("there's no theme called " + name);
+            }
+            log("theme button: " + hit.Label + (hit.Selected == true ? " (already on)" : ""));
+            if (hit.Selected == true) { closeModal("themesettings", hands, token); return; }
+            if (!clickSure(pick, hands, token)) throw new SkyMiss("the " + name + " button kept moving under me");
+            SkyView after = waitFor(x => !x.modalOpen("themesettings") || pick(x)?.Selected == true, 6000, token);
+            if (after == null) throw new SkyMiss("I clicked " + name + " but the shell didn't take it");
+            if (after.modalOpen("themesettings")) closeModal("themesettings", hands, token);
+            log("theme is " + name + " now");
+        }
+
         void cyberLang(string code, ISkydiveHands hands, SkyBook book, CancellationToken token)
         {
             code = (code ?? "").Trim().ToLowerInvariant();
@@ -452,12 +545,12 @@ namespace CapriDesktop
             Action<double, double> touch = delegate { token.ThrowIfCancellationRequested(); };
             for (int i = 0; i < 3; i++)
             {
-                SkyNode n = want(look(token));
+                SkyNode n = want(look(token)) ?? want(look(token));
                 if (n == null) return false;
                 var m = n.mid();
                 hands.Glide(m.X, m.Y, token, touch);
                 pause(180, token);
-                SkyNode still = want(look(token));
+                SkyNode still = want(look(token)) ?? want(look(token));
                 if (still == null) return false;
                 if (hands.X >= still.Box.X + 2 && hands.X <= still.Box.X + still.Box.Width - 2 && hands.Y >= still.Box.Y + 2 && hands.Y <= still.Box.Y + still.Box.Height - 2)
                 {
@@ -477,6 +570,7 @@ namespace CapriDesktop
                 case "cyberLang":
                     string name = book.Langs.FirstOrDefault(l => l.Code == arg).Label;
                     return "CyberArch is in " + (string.IsNullOrEmpty(name) ? arg : name) + " now";
+                case "cyberTheme": return "CyberArch's theme is " + arg.ToUpperInvariant() + " now";
                 case "goWs": return "switched to workspace " + arg;
                 case "openApp": return "opened " + arg;
                 case "openModal": return "opened " + arg;

@@ -90,9 +90,12 @@ namespace CapriDesktop
                 return HuskJson.Map("ok", true);
             }
             if (kind == "reply")
-                return Dispatcher.UIThread.Invoke(() => HuskJson.Map("ok", true, "thinking", Talk != null && Talk.Thinks,
-                    "done", Talk == null || Talk.Done, "text", Talk == null || Talk.Reply == null ? "" : Talk.Shown ?? "",
-                    "full", Talk == null ? "" : Talk.Reply ?? ""));
+            {
+                var live = LiveNow();
+                var read = Dispatcher.UIThread.InvokeAsync(() => replySeen = (Talk != null && Talk.Thinks, Talk == null || Talk.Done, Talk == null || Talk.Reply == null ? "" : Talk.Shown ?? "", Talk == null ? "" : Talk.Reply ?? ""));
+                var seen = read.GetTask().Wait(600) ? read.GetTask().Result : replySeen;
+                return HuskJson.Map("ok", true, "thinking", seen.Thinking, "done", seen.Done, "text", seen.Text, "full", seen.Full, "liveSeq", live.Seq, "live", new List<object>(live.Lines), "stale", !read.GetTask().IsCompleted);
+            }
             if (kind == "react")
             {
                 string name = HuskJson.Text(request, "name");

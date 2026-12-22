@@ -15,7 +15,7 @@ namespace CapriDesktop
         {
             public readonly HashSet<string> Open = new HashSet<string>();
             public int Scroll, Ws = 1;
-            public bool Picker;
+            public bool Picker, PickCloses;
             public string Lang = "pt";
             public readonly List<string> Log = new List<string>();
             static readonly ComputerRect Screen = new ComputerRect(0, 0, 1920, 1080);
@@ -49,6 +49,7 @@ namespace CapriDesktop
                 SkyNode hit = view().Nodes.FirstOrDefault(n => x >= n.Box.X && x < n.Box.X + n.Box.Width && y >= n.Box.Y && y < n.Box.Y + n.Box.Height);
                 Log.Add("click " + (hit?.Label ?? "nothing"));
                 if (hit == null) return;
+                if (hit.Label == "HomeNet" && PickCloses) Open.Remove("wifi");
                 if (hit.Row == "IDIOMA") Picker = true;
                 else if (hit.Code.Length > 0) { Lang = hit.Code; Picker = false; }
             }
@@ -124,7 +125,12 @@ namespace CapriDesktop
             var c = SkyMoves.tryFast("what language is this text in english", book);
             if (a.Count != 1 || a[0] != ("cyberLang", "en") || b.Count != 2 || b[0] != ("goWs", "3") || b[1] != ("openApp", "firefox") || c.Count != 0)
                 throw new Exception("The quick grammar misread an ask.");
-            checks.Add("PASS skydive v2 knows quick asks (language, app on a workspace) and leaves questions alone");
+            var th = SkyMoves.tryFast("capri, o tema ainda tá netwatch, muda pra synthwave por favor", book);
+            var th2 = SkyMoves.tryFast("change my cyberarch theme to 'Blade'", book);
+            var th3 = SkyMoves.tryFast("what theme are you on", book);
+            if (th.Count != 1 || th[0] != ("cyberTheme", "synthwave") || th2.Count != 1 || th2[0] != ("cyberTheme", "Blade") || th3.Count != 0)
+                throw new Exception("The quick grammar misread a theme ask: " + string.Join(",", th) + " | " + string.Join(",", th2) + " | " + string.Join(",", th3));
+            checks.Add("PASS skydive v2 knows quick asks (language, theme, app on a workspace) and leaves questions alone");
 
             var shell = new Shell();
             var asked = new List<string>();
@@ -141,12 +147,13 @@ namespace CapriDesktop
             result = runner(shell, user =>
             {
                 calls++;
-                if (calls == 1) return "{\"steps\":[{\"do\":\"skill\",\"skill\":\"openModal\",\"arg\":\"wifi\",\"expect\":\"open:wifi\"},{\"do\":\"click\",\"label\":\"HomeNet\"},{\"do\":\"done\",\"say\":\"HomeNet picked.\"}]}";
-                throw new Exception("The planner was asked again mid-chunk.");
+                if (calls == 1) return "{\"steps\":[{\"do\":\"skill\",\"skill\":\"openModal\",\"arg\":\"wifi\",\"expect\":\"open:wifi\"},{\"do\":\"click\",\"label\":\"HomeNet\"},{\"do\":\"done\",\"say\":\"Not proven.\"}]}";
+                if (calls == 2 && user.Contains("without an expect that proves the goal")) return "{\"steps\":[{\"do\":\"done\",\"say\":\"HomeNet picked.\"}]}";
+                throw new Exception("The planner was asked again mid-chunk, or an unproven done wasn't held: " + user.Substring(0, Math.Min(300, user.Length)));
             }, asked).Run(job, CancellationToken.None);
-            if (result != "HomeNet picked." || calls != 1 || !shell.Log.Contains("chord SUPER+SHIFT+N") || !shell.Log.Contains("click HomeNet") || !asked[0].Contains("open shell modals: none"))
+            if (result != "HomeNet picked." || calls != 2 || !shell.Log.Contains("chord SUPER+SHIFT+N") || !shell.Log.Contains("click HomeNet") || !asked[0].Contains("open shell modals: none"))
                 throw new Exception("A planned chunk didn't play out from one text call: " + result + " / " + string.Join(", ", shell.Log));
-            checks.Add("PASS skydive v2 plays a whole planned chunk from one text-only call, opening modals by keybind and clicking by label");
+            checks.Add("PASS skydive v2 plays a whole planned chunk from one text-only call, opening modals by keybind and clicking by label, and holds a done nothing proved");
 
             shell = new Shell();
             calls = 0;
@@ -169,6 +176,28 @@ namespace CapriDesktop
             result = blind.Run(new ComputerJob { Task = "open the wifi menu", Asked = "open the wifi menu" }, CancellationToken.None);
             if (result != "Nothing to do." || calls != 1) throw new Exception("An app with no tree didn't get a text-only first plan: " + result + " / calls " + calls);
             checks.Add("PASS an app with no tree still gets a text-only first plan, and an empty plan that says it's finished counts as done");
+
+            shell = new Shell { PickCloses = true };
+            calls = 0;
+            var said = new List<string>();
+            SkydiveRunner talker = runner(shell, user =>
+            {
+                calls++;
+                return "{\"steps\":[{\"do\":\"skill\",\"skill\":\"openModal\",\"arg\":\"wifi\",\"expect\":\"open:wifi\"},{\"do\":\"click\",\"label\":\"HomeNet\",\"expect\":\"on:HomeNet\"},{\"do\":\"done\",\"say\":\"HomeNet it is.\"}],\"say\":\"conectando na HomeNet\"}";
+            }, asked);
+            talker.Say = said.Add;
+            result = talker.Run(new ComputerJob { Task = "join HomeNet", Asked = "me conecta na HomeNet" }, CancellationToken.None);
+            if (result != "HomeNet it is." || calls != 1 || said.Count != 1 || said[0] != "conectando na HomeNet")
+                throw new Exception("A pick that closes its modal wasn't counted as applied, or her plan line wasn't said live: " + result + " / calls " + calls + " / said " + string.Join("|", said));
+            checks.Add("PASS a pick that closes its own modal counts as applied without a re-plan, and her plan line is said live while she works");
+
+            shell = new Shell();
+            calls = 0;
+            result = runner(shell, user => ++calls == 1 ? "{\"steps\":[{\"do\":\"skill\",\"skill\":\"openModal\",\"arg\":\"wifi\",\"expect\":\"open:wifi\"},{\"do\":\"scroll\",\"id\":999,\"amount\":5},{\"do\":\"click\",\"label\":\"HomeNet\"}],\"say\":\"ok\"}" : "{\"steps\":[{\"do\":\"done\",\"say\":\"Picked.\"}]}", asked)
+                .Run(new ComputerJob { Task = "pick HomeNet", Asked = "pick HomeNet in the networks" }, CancellationToken.None);
+            if (result != "Picked." || calls != 2 || shell.Open.Count != 0 || !shell.Log.Contains("click HomeNet"))
+                throw new Exception("A scroll over a made-up id stopped the chunk, or the modal she opened was left open: " + result + " / " + string.Join(", ", shell.Log));
+            checks.Add("PASS a scroll over a made-up id still scrolls, and modals she opened get closed when the job is done");
         }
     }
 }
