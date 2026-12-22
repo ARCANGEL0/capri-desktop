@@ -30,14 +30,46 @@ namespace CapriDesktop
         internal Brain Current { get { lock (gate) return current; } }
         internal bool OnMain { get { lock (gate) return onMain; } }
 
-        internal string See(byte[] jpeg, string system, string instruction, int limit)
+        internal string See(byte[] jpeg, string system, string instruction, int limit) => run(b => b.See(jpeg, system, instruction, limit, true, preserveWhitespace: true, computerAction: true));
+
+        // skydive v2 plans from text most of the time, so no picture = any brain works, even when vision is down
+        internal string Ask(string system, string user, int limit) => run(b => b.Aside(system, user, limit, true));
+
+        internal static readonly int[] Backoff = { 2000, 5000 };
+        internal Action<int> Nap;
+
+        // fix #4: one 429/503 used to kill the job. now wait it out a couple times (Retry-After if they send it), then fallback, then main
+        string run(Func<Brain, string> call)
         {
+            int tries = 0;
             while (true)
             {
                 Brain looking = Current;
-                try { return looking.See(jpeg, system, instruction, limit, true, preserveWhitespace: true, computerAction: true); }
-                catch (BrainException error) { if (!Next(looking, error)) throw; }
+                try { return call(looking); }
+                catch (BrainException error)
+                {
+                    // fix #4b: brain parks a 429 w/o Retry-After for 60s on its own, so only wait when the wait is short, else move on
+                    double left = error.RetryAt == default(DateTime) ? -1 : (error.RetryAt - DateTime.UtcNow).TotalMilliseconds;
+                    if (busy(error) && tries < Backoff.Length && !cancelled && left <= 12000)
+                    {
+                        int ms = left > 0 ? (int)left + 150 : Backoff[tries];
+                        tries++;
+                        Brain.Log("decision", -1, Name(looking) + " is busy (" + Brain.Redacted(error.Detail ?? error.Message) + "), waiting " + ms + " ms.");
+                        sleep(ms);
+                        continue;
+                    }
+                    tries = 0;
+                    if (!Next(looking, error)) throw;
+                }
             }
+        }
+
+        static bool busy(BrainException e) => e.Status == 429 || e.Status == 503 || e.Status == 529 || Brain.Stalled(e) && e.Message != Brain.Gone;
+
+        void sleep(int ms)
+        {
+            if (Nap != null) { Nap(ms); return; }
+            for (int waited = 0; waited < ms && !cancelled; waited += 100) System.Threading.Thread.Sleep(100);
         }
 
         internal void Cancel()

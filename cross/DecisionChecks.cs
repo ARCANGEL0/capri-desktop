@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -67,15 +68,17 @@ namespace CapriDesktop
                     catch (Exception) { return; }
                     string body;
                     using (StreamReader reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)) body = reader.ReadToEnd();
-                    string model = body.Contains("check-down") ? "down" : body.Contains("check-also-down") ? "also" : body.Contains("check-up") ? "up" : "main";
-                    lock (asked) asked.Add(model);
-                    bool down = model == "down" || model == "also";
+                    string model = body.Contains("check-down") ? "down" : body.Contains("check-also-down") ? "also" : body.Contains("check-busy") ? "busy" : body.Contains("check-up") ? "up" : "main";
+                    bool busyNow;
+                    lock (asked) { asked.Add(model); busyNow = model == "busy" && asked.Count(one => one == "busy") == 1; }
+                    bool down = model == "down" || model == "also" || busyNow;
                     string said = model == "main" ? "main" : "red";
                     string reply = down ? "{\"error\":{\"message\":\"content safety screening is temporarily unavailable\"}}"
                         : body.Contains("\"stream\":true") ? "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"" + said + "\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
                         : "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"" + said + "\"},\"finish_reason\":\"stop\"}]}";
                     byte[] bytes = Encoding.UTF8.GetBytes(reply);
-                    context.Response.StatusCode = down ? 503 : 200;
+                    context.Response.StatusCode = busyNow ? 429 : down ? 503 : 200;
+                    if (busyNow) context.Response.AddHeader("Retry-After", "1");
                     context.Response.ContentType = !down && body.Contains("\"stream\":true") ? "text/event-stream" : "application/json";
                     try { context.Response.OutputStream.Write(bytes, 0, bytes.Length); context.Response.Close(); }
                     catch (Exception) { }
@@ -97,6 +100,11 @@ namespace CapriDesktop
                 string third = sight.See(Pet.DecisionProbe(), "Look.", "What colour?", 40);
                 if (third != "main" || !sight.OnMain) throw new Exception("A failed fallback didn't end at her main brain: " + third);
                 lock (asked) if (asked.Exists(model => model != "down" && model != "up" && model != "also" && model != "main")) throw new Exception("A Decision job asked a model nobody picked.");
+                var naps = new List<int>();
+                sight = new DecisionSight(cloud("nvidia/check-main-vl"), cloud("nvidia/check-busy-omni")) { Nap = ms => { naps.Add(ms); Thread.Sleep(ms); } };
+                string waited = sight.See(Pet.DecisionProbe(), "Look.", "What colour?", 40);
+                if (waited != "red" || sight.OnMain || naps.Count != 1) throw new Exception("A busy Decision model wasn't waited out before falling back: " + waited + " naps " + naps.Count);
+                checks.Add("PASS a Decision model that says it's busy (429) gets waited out before any fallback");
                 checks.Add("PASS a Decision model that stops answering only goes to the fallback they set, then to her main brain, never to a model nobody picked");
                 Brain gateway = new Brain { Model = "check-up-litellm" };
                 gateway.SetServer("http://127.0.0.1:" + port, "sk-litellm-check");

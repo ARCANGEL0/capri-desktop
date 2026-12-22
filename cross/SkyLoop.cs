@@ -1,0 +1,430 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace CapriDesktop
+{
+    // a step that couldn't land (target gone, never showed up after scrolling...). not fatal, she re-plans
+    internal sealed class SkyMiss : Exception { internal SkyMiss(string why) : base(why) { } }
+
+    // skydive v2 loop.
+    // fix #1: v1 shot the screen + asked a seeing model for EVERY click -> rate limits, 503s, "my screen is blind".
+    // fix #2: now tree first. she reads the shell/app as text, plans a chunk, plays it, checks it locally.
+    //         model calls are per chunk not per click, and screenshots only when there's no tree.
+    // fix #3: smooth - no screenshot/think between steps, just a tree read (ms) + a tiny human pause
+    internal sealed partial class SkydiveRunner
+    {
+        internal Func<SkyView> ReadView;
+        internal Func<string, string, int, string> Ask;
+        internal Func<byte[], string, string, string> Peek;
+        internal Func<string> BookJson = delegate { return ""; };
+        internal Func<string, string> OpenApp = delegate { return "Apps can't be opened here."; };
+        internal Func<string, string> OpenSite = delegate { return "Sites can't be opened here."; };
+        internal Action<int> Nap;
+        internal bool Classic;
+        internal const int MostPlans = 6, MostMoves = 40;
+        readonly Random rnd = new Random();
+
+        bool diveReady => !Classic && ReadView != null && Ask != null;
+
+        string diveLoop(ComputerJob job, ISkydiveHands hands, CancellationToken token)
+        {
+            SkyBook book = SkyBook.read(safe(BookJson));
+            var done = new List<string>();
+            string note = null;
+            bool wantEyes = false;
+            int plans = 0, moves = 0;
+
+            // fast path, no model at all
+            var fast = SkyMoves.tryFast(job.Asked ?? job.Task, book);
+            if (fast.Count > 0)
+            {
+                try
+                {
+                    foreach (var (skill, arg) in fast)
+                    {
+                        runSkill(job, skill, arg, look(token), hands, book, token);
+                        done.Add("skill " + skill + "(" + arg + ")");
+                        moves++;
+                    }
+                    string fastGoal = fastCheck(fast, look(token));
+                    if (fastGoal == null) { job.SliceEnd = "done"; return "Done: " + string.Join(", then ", done) + "."; }
+                    note = fastGoal;
+                }
+                catch (SkyMiss miss) { note = "my quick move missed: " + miss.Message; }
+            }
+
+            while (plans < MostPlans && moves < MostMoves)
+            {
+                token.ThrowIfCancellationRequested();
+                CheckAccount(job);
+                SkyView v = look(token);
+                string user = SkyPlan.askText(job, v, done, note);
+                note = null;
+                string reply;
+                if (wantEyes || v.Nodes.Count == 0 && v.App != "desktop")
+                {
+                    // the only place she still takes a picture
+                    ComputerSnapshot snap = v.Snap ?? Look(token);
+                    ComputerFrame frame = Capture(ref snap, token);
+                    reply = thinking(() => (Peek ?? Think)(frame.Jpeg, SkyPlan.Rules + "\nA screenshot of the whole monitor is attached; x,y are in its pixels (" + frame.Width + "x" + frame.Height + ").", user), hands, token);
+                    lastFrame = frame;
+                }
+                else { reply = thinking(() => Ask(SkyPlan.Rules, user, 900), hands, token); lastFrame = null; }
+                wantEyes = false;
+                plans++;
+                SkyPlanOut plan;
+                try { plan = SkyPlan.parse(reply); }
+                catch (InvalidOperationException bad) { note = "your last reply wasn't a usable plan (" + bad.Message + "), send just the JSON"; continue; }
+
+                SkyView planView = v;
+                foreach (SkyStep step in plan.Steps)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (step.Do == "done") { job.SliceEnd = "done"; return string.IsNullOrWhiteSpace(step.Say) ? "Done." : step.Say; }
+                    if (step.Do == "ask") { job.SliceEnd = "ask"; return string.IsNullOrWhiteSpace(step.Say) ? "What should I do next?" : step.Say; }
+                    if (step.Do == "look") { wantEyes = true; break; }
+                    SkyView now = look(token);
+                    string held = Gate(job, asAction(step), now.Snap ?? job.Binding);
+                    if (held != null) { job.SliceEnd = "permission"; if (held.EndsWith(Security.Yes, StringComparison.Ordinal)) job.Waiting = asAction(step); return held; }
+                    job.Approved = null;
+                    try
+                    {
+                        ComputerJobs.Observe(job, asAction(step), () => { doStep(job, step, planView, now, hands, book, token); return ""; });
+                    }
+                    catch (SkyMiss miss) { note = "step \"" + step.what() + "\" didn't land: " + miss.Message; break; }
+                    moves++;
+                    job.TotalSteps++;
+                    done.Add(step.what());
+                    job.Steps.Add(step.what());
+                    if (!string.IsNullOrWhiteSpace(step.Expect))
+                    {
+                        string off = expectHolds(step.Expect, token);
+                        if (off != null) { note = "after \"" + step.what() + "\" I expected " + step.Expect + " but " + off; break; }
+                    }
+                    breath(token);
+                }
+                if (note == null && !wantEyes) note = "that chunk is done - check the list, say done if the goal is met, else plan the rest";
+            }
+            job.SliceEnd = "budget";
+            return "I stopped after " + plans + " plans and " + moves + " moves without seeing the goal finished. Last: " + (done.Count == 0 ? "nothing" : done[^1]) + ".";
+        }
+
+        ComputerFrame lastFrame;
+
+        static string safe(Func<string> f) { try { return f?.Invoke() ?? ""; } catch (Exception) { return ""; } }
+
+        SkyView look(CancellationToken token)
+        {
+            for (int i = 0; ; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                try { return ReadView(); }
+                catch (Exception e) when (i < 6 && Churn(e)) { if (token.WaitHandle.WaitOne(60)) token.ThrowIfCancellationRequested(); }
+            }
+        }
+
+        // while the model thinks her cursor kinda breathes near where she's working so she doesn't look frozen
+        string thinking(Func<string> call, ISkydiveHands hands, CancellationToken token)
+        {
+            Task<string> t = Task.Run(call);
+            double ox = hands.X, oy = hands.Y;
+            while (!t.Wait(350))
+            {
+                token.ThrowIfCancellationRequested();
+                try { hands.Glide(ox + rnd.Next(-6, 7), oy + rnd.Next(-4, 5), token); } catch (InvalidOperationException) { }
+            }
+            return t.GetAwaiter().GetResult();
+        }
+
+        void breath(CancellationToken token) => pause(80 + rnd.Next(70), token);
+
+        void pause(int ms, CancellationToken token)
+        {
+            if (Nap != null) { Nap(ms); return; }
+            if (token.WaitHandle.WaitOne(ms)) token.ThrowIfCancellationRequested();
+        }
+
+        static ComputerAction asAction(SkyStep s)
+        {
+            string act = s.Do == "dbl" ? "double_click" : s.Do == "skill" ? "skill" : s.Do;
+            return new ComputerAction { Action = act, Label = s.what(), Risk = string.IsNullOrEmpty(s.Risk) ? "none" : s.Risk, Text = s.Text, Keys = s.Keys, Name = s.Skill, Target = s.Id };
+        }
+
+        // ids come from the view the plan was made on; things move, so re-find by label in the fresh view
+        SkyNode resolve(SkyStep step, SkyView planView, SkyView now)
+        {
+            SkyNode was = step.Id > 0 ? SkyTree.byId(planView, step.Id) : null;
+            string want = !string.IsNullOrEmpty(step.Label) ? step.Label : was?.Label;
+            if (was != null)
+            {
+                SkyNode same = now.Nodes.FirstOrDefault(n => n.Surface == was.Surface && n.Label == was.Label && n.Row == was.Row && n.Code == was.Code);
+                if (same != null) return same;
+            }
+            SkyNode found = string.IsNullOrEmpty(want) ? null : SkyTree.find(now, want, was?.Surface);
+            return found ?? (now == planView ? was : null);
+        }
+
+        (int X, int Y) aim(SkyStep step, SkyView planView, SkyView now, CancellationToken token)
+        {
+            if (step.X != null && step.Y != null)
+            {
+                if (lastFrame != null) return lastFrame.ToLogical(step.X.Value, step.Y.Value);
+                return ((int)step.X.Value, (int)step.Y.Value);
+            }
+            SkyNode n = resolve(step, planView, now);
+            if (n == null && (step.Id > 0 || !string.IsNullOrEmpty(step.Label)))
+            {
+                string want = step.Label ?? SkyTree.byId(planView, step.Id)?.Label;
+                n = scrollTo(v => SkyTree.find(v, want), SkyTree.byId(planView, step.Id)?.Surface, token);
+            }
+            if (n == null) throw new SkyMiss("I couldn't find " + (step.Label ?? "#" + step.Id) + " on screen");
+            return n.mid();
+        }
+
+        void doStep(ComputerJob job, SkyStep step, SkyView planView, SkyView now, ISkydiveHands hands, SkyBook book, CancellationToken token)
+        {
+            Action<double, double> touch = delegate { token.ThrowIfCancellationRequested(); };
+            switch (step.Do)
+            {
+                case "click": case "dbl":
+                {
+                    var at = aim(step, planView, now, token);
+                    hands.Glide(at.X, at.Y, token, touch);
+                    hands.Click("left");
+                    if (step.Do == "dbl") { pause(70, token); hands.Click("left"); }
+                    return;
+                }
+                case "move": { var at = aim(step, planView, now, token); hands.Glide(at.X, at.Y, token, touch); return; }
+                case "type":
+                {
+                    if (step.Id > 0 || !string.IsNullOrEmpty(step.Label)) { var at = aim(step, planView, now, token); hands.Glide(at.X, at.Y, token, touch); hands.Click("left"); pause(120, token); }
+                    if (now.Snap?.Target.XWayland == true) throw new SkyMiss("typing into XWayland windows comes out wrong, they have to type there");
+                    typeLikeAPerson(step.Text, hands, token);
+                    return;
+                }
+                case "press": Press(hands, step.Keys); return;
+                case "scroll":
+                {
+                    (int X, int Y) at;
+                    if (step.Id > 0 || !string.IsNullOrEmpty(step.Label)) at = aim(step, planView, now, token);
+                    else at = (now.Screen.X + now.Screen.Width / 2, now.Screen.Y + now.Screen.Height / 2);
+                    hands.Glide(at.X, at.Y, token, touch);
+                    hands.Wheel(step.Amount * 15);
+                    return;
+                }
+                case "wait": pause(step.Ms, token); return;
+                case "skill": runSkill(job, step.Skill, step.Arg, now, hands, book, token); return;
+            }
+            throw new SkyMiss("I don't know how to " + step.Do);
+        }
+
+        // short bursts so u can watch it type. the keymap trick types a chunk in one go
+        void typeLikeAPerson(string text, ISkydiveHands hands, CancellationToken token)
+        {
+            for (int i = 0; i < text.Length;)
+            {
+                token.ThrowIfCancellationRequested();
+                int n = Math.Min(text.Length - i, 3 + rnd.Next(3));
+                if (char.IsHighSurrogate(text[i + n - 1]) && i + n < text.Length) n++;
+                hands.Type(text.Substring(i, n));
+                i += n;
+                pause(25 + rnd.Next(30), token);
+            }
+        }
+
+        // checks the step's promise on the tree. returns null when it holds, else what we saw. waits a bit for animations
+        string expectHolds(string expect, CancellationToken token)
+        {
+            string kind = expect, arg = "";
+            int colon = expect.IndexOf(':');
+            if (colon > 0) { kind = expect.Substring(0, colon).Trim().ToLowerInvariant(); arg = expect.Substring(colon + 1).Trim(); }
+            SkyView v = null;
+            for (int i = 0; i < 10; i++)
+            {
+                v = look(token);
+                bool ok = kind switch
+                {
+                    "open" => v.modalOpen(arg),
+                    "closed" => !v.modalOpen(arg),
+                    "seen" => SkyTree.find(v, arg) != null,
+                    "on" => SkyTree.find(v, arg)?.Selected == true,
+                    "lang" => string.Equals(v.Lang, arg, StringComparison.OrdinalIgnoreCase),
+                    "app" => v.App.IndexOf(arg, StringComparison.OrdinalIgnoreCase) >= 0,
+                    _ => true,
+                };
+                if (ok) return null;
+                pause(150, token);
+            }
+            return kind switch
+            {
+                "open" or "closed" => "open modals are " + (v.modals().Any() ? string.Join(", ", v.modals()) : "none"),
+                "lang" => "the shell language is " + v.Lang,
+                "app" => "the focused app is " + v.App,
+                _ => "I don't see it",
+            };
+        }
+
+        // wheel over a surface until the thing shows up. down first, then back up. no model calls
+        SkyNode scrollTo(Func<SkyView, SkyNode> want, string surface, CancellationToken token)
+        {
+            SkyView v = look(token);
+            SkyNode hit = want(v);
+            if (hit != null) return hit;
+            foreach (int dir in new[] { 1, -1 })
+            {
+                string lastSig = null;
+                int stuck = 0;
+                for (int i = 0; i < 24; i++)
+                {
+                    var (x, y) = scrollSpot(v, surface);
+                    handsNow.Glide(x, y, token);
+                    handsNow.Wheel(dir * 45);
+                    pause(110, token);
+                    v = look(token);
+                    hit = want(v);
+                    if (hit != null) return hit;
+                    string sig = v.sig();
+                    stuck = sig == lastSig ? stuck + 1 : 0;
+                    if (stuck >= 2) break;
+                    lastSig = sig;
+                }
+            }
+            return null;
+        }
+
+        (int, int) scrollSpot(SkyView v, string surface)
+        {
+            if (surface != null && v.Boxes.TryGetValue("modal_" + surface, out ComputerRect r) && r.Width > 0)
+            {
+                // middle-ish of the body, away from tabs up top
+                var body = v.Nodes.Where(n => n.Surface == surface && n.Kind != "tab").ToList();
+                if (body.Count > 0) return ((int)body.Average(n => n.mid().X), (int)body.Average(n => n.mid().Y));
+                return (r.X + r.Width / 2, r.Y + r.Height * 2 / 3);
+            }
+            return (v.Screen.X + v.Screen.Width / 2, v.Screen.Y + v.Screen.Height / 2);
+        }
+
+        ISkydiveHands handsNow;
+
+        SkyView waitFor(Func<SkyView, bool> ok, int ms, CancellationToken token)
+        {
+            var sw = Stopwatch.StartNew();
+            SkyView v;
+            do
+            {
+                v = look(token);
+                if (ok(v)) return v;
+                pause(120, token);
+            } while (sw.ElapsedMilliseconds < ms);
+            return null;
+        }
+
+        void runSkill(ComputerJob job, string skill, string arg, SkyView v, ISkydiveHands hands, SkyBook book, CancellationToken token)
+        {
+            handsNow = hands;
+            string name = (skill ?? "").Trim();
+            switch (name)
+            {
+                case "openModal": openModal((arg ?? "").Trim().ToLowerInvariant(), hands, book, token); return;
+                case "closeModal": closeModal((arg ?? "").Trim().ToLowerInvariant(), hands, token); return;
+                case "goWs": goWs(arg, hands, token); return;
+                case "openApp":
+                {
+                    string before = look(token).App;
+                    string said = OpenApp(arg ?? "") ?? "";
+                    // dont trust the wording, trust the focus. only call it a miss if nothing came up AND it sounded like a no
+                    if (waitFor(x => x.App != before && x.App != "desktop", 6000, token) == null && System.Text.RegularExpressions.Regex.IsMatch(said, @"(?i)\b(couldn'?t|can'?t|isn'?t|not installed|no app|nothing (matches|called))\b")) throw new SkyMiss(said);
+                    return;
+                }
+                case "openUrl":
+                {
+                    string said = OpenSite(arg ?? "");
+                    if (said != null && said.StartsWith("Couldn't", StringComparison.OrdinalIgnoreCase)) throw new SkyMiss(said);
+                    pause(1500, token);
+                    return;
+                }
+                case "scrollTo":
+                    if (scrollTo(x => SkyTree.find(x, arg), v.modals().FirstOrDefault(), token) == null) throw new SkyMiss("scrolled but never saw " + arg);
+                    return;
+                case "cyberLang": cyberLang(arg, hands, book, token); return;
+            }
+            throw new SkyMiss("I don't have a move called " + name);
+        }
+
+        void openModal(string name, ISkydiveHands hands, SkyBook book, CancellationToken token)
+        {
+            if (look(token).modalOpen(name)) return;
+            // real keybind first, like a person. socket only if the bind didn't open it
+            string chord = book.chordFor(name);
+            if (chord != null)
+            {
+                try { Press(hands, chord); } catch (UnauthorizedAccessException) { chord = null; }
+                if (chord != null && waitFor(x => x.modalOpen(name), 1400, token) != null) return;
+            }
+            if (!Shell("modal " + name)) throw new SkyMiss("the shell didn't open " + name);
+            if (waitFor(x => x.modalOpen(name), 1600, token) == null) throw new SkyMiss(name + " never opened");
+        }
+
+        void closeModal(string name, ISkydiveHands hands, CancellationToken token)
+        {
+            if (!look(token).modalOpen(name)) return;
+            hands.Tap("Escape");
+            if (waitFor(x => !x.modalOpen(name), 900, token) != null) return;
+            Shell("modal " + name);
+            if (waitFor(x => !x.modalOpen(name), 1200, token) == null) throw new SkyMiss(name + " wouldn't close");
+        }
+
+        void goWs(string arg, ISkydiveHands hands, CancellationToken token)
+        {
+            if (!int.TryParse((arg ?? "").Trim(), out int n) || n < 1 || n > 10) throw new SkyMiss("workspaces are 1 to 10");
+            if (look(token).Ws == n) return;
+            Press(hands, "SUPER+" + (n == 10 ? "0" : n.ToString()));
+            waitFor(x => x.Ws == n, 1500, token);
+        }
+
+        // "muda meu idioma": open settings, scroll to the language row, open the picker, pick, close. all by tree
+        void cyberLang(string code, ISkydiveHands hands, SkyBook book, CancellationToken token)
+        {
+            code = (code ?? "").Trim().ToLowerInvariant();
+            if (code.Length == 0) throw new SkyMiss("which language?");
+            if (string.Equals(look(token).Lang, code, StringComparison.OrdinalIgnoreCase)) return;
+            Action<double, double> touch = delegate { token.ThrowIfCancellationRequested(); };
+            openModal("themesettings", hands, book, token);
+            SkyView v = look(token);
+            book.Labels.TryGetValue("cfg.tab.configuration", out string cfgTab);
+            SkyNode tab = v.Nodes.FirstOrDefault(n => n.Surface == "themesettings" && n.Kind == "tab" && (cfgTab == null ? n.Key.EndsWith("config", StringComparison.Ordinal) : SkyBook.flat(n.Label) == SkyBook.flat(cfgTab)));
+            if (tab != null && tab.Selected != true) { var t = tab.mid(); hands.Glide(t.X, t.Y, token, touch); hands.Click("left"); pause(250, token); }
+            book.Labels.TryGetValue("cfg.lang.label", out string rowName);
+            SkyNode row = scrollTo(x => x.Nodes.FirstOrDefault(n => n.Surface == "themesettings" && n.Kind == "btn" &&
+                (rowName != null ? SkyBook.flat(n.Row) == SkyBook.flat(rowName) : n.Key.Length > 0 && n.Code.Length == 0 && n.Label.Length > 0 && SkyBook.flat(n.Row).Contains("idioma"))), "themesettings", token);
+            if (row == null) throw new SkyMiss("I scrolled settings but never found the language row");
+            var r = row.mid();
+            hands.Glide(r.X, r.Y, token, touch);
+            hands.Click("left");
+            if (waitFor(x => x.Nodes.Any(n => n.Code.Length > 0), 1500, token) == null) throw new SkyMiss("the language list didn't open");
+            SkyNode pick = scrollTo(x => x.Nodes.FirstOrDefault(n => n.Code.Equals(code, StringComparison.OrdinalIgnoreCase)), "themesettings", token);
+            if (pick == null) throw new SkyMiss("the list has no " + code);
+            var p = pick.mid();
+            hands.Glide(p.X, p.Y, token, touch);
+            hands.Click("left");
+            if (waitFor(x => string.Equals(x.Lang, code, StringComparison.OrdinalIgnoreCase), 2500, token) == null) throw new SkyMiss("I clicked " + pick.Label + " but the shell language didn't change");
+            pause(250, token);
+            closeModal("themesettings", hands, token);
+        }
+
+        // did the quick moves land? null = yes
+        string fastCheck(List<(string Skill, string Arg)> fast, SkyView v)
+        {
+            foreach (var (skill, arg) in fast)
+            {
+                if (skill == "cyberLang" && !string.Equals(v.Lang, arg, StringComparison.OrdinalIgnoreCase)) return "the shell language is still " + v.Lang;
+                if (skill == "goWs" && int.TryParse(arg, out int n) && v.Ws != n) return "we're on workspace " + v.Ws + " not " + n;
+            }
+            return null;
+        }
+    }
+}

@@ -46,7 +46,7 @@ namespace CapriDesktop
         void Release();
     }
 
-    internal sealed class SkydiveRunner
+    internal sealed partial class SkydiveRunner
     {
         internal const int Budget = 40;
         internal const int ElementsShown = 60;
@@ -121,7 +121,8 @@ namespace CapriDesktop
                 hands = Hands(job.Binding);
                 try { Announce(); } catch (Exception) { }
                 watch = WatchTakeover(delegate { Interlocked.Exchange(ref tookOver, 1); linked.Cancel(); });
-                return Loop(job, hands, watch == null, Handbook() ?? "", token);
+                handsNow = hands;
+                return diveReady ? diveLoop(job, hands, token) : Loop(job, hands, watch == null, Handbook() ?? "", token);
             }
             catch (OperationCanceledException) when (Volatile.Read(ref tookOver) == 1 && !outer.IsCancellationRequested)
             {
@@ -699,6 +700,23 @@ namespace CapriDesktop
             if (front == null || front.Pid != 0 && front.Pid != source.Target.Pid) return none;
             ComputerRect window = source.Target.Area, screen = source.Output.Area;
             return Scanner.ReadSpi(output, new Rectangle(window.X, window.Y, window.Width, window.Height), new Rectangle(screen.X, screen.Y, screen.Width, screen.Height), new List<string>());
+        }
+
+        // one cheap look: shell tree + layers always, the app's at-spi tree only when no shell modal is on top
+        internal static SkyView readView(HyprlandDesktop desktop, ArchComputer desk)
+        {
+            ComputerSnapshot snap = desk.Observe();
+            var v = new SkyView { Snap = snap, App = snap.Target.App ?? "", Ws = snap.Target.Workspace, Screen = snap.Output.Area };
+            v.Boxes = SkyTree.layerBoxes(desktop.Query("j/layers"));
+            v.Layers = v.Boxes.Keys.ToList();
+            v.Lang = SkyTree.readShell(Ask("uitree", 1 << 20), v.Boxes, v.Nodes);
+            if (!v.modals().Any() && v.App != "desktop")
+            {
+                v.AppTreeTried = true;
+                try { SkyTree.readApp(Elements(snap), v.App, v.Nodes); } catch (Exception) { }
+            }
+            SkyTree.number(v);
+            return v;
         }
 
         internal static ISkydiveHands Open(HyprlandDesktop desktop, ComputerSnapshot source, CancellationToken token)

@@ -192,6 +192,7 @@ namespace CapriDesktop
                 ReaderChecks.Run(pet, checks);
                 SkydiveChecks.Run(pet, checks);
                 DecisionChecks.Run(pet, checks);
+                SkyChecks.Run(checks);
                 NativeAccount.Checks(checks);
                 OfflineChecks();
                 FakeCrash.Checks(checks);

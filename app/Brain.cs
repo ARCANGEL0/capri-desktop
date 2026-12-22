@@ -4260,6 +4260,9 @@ namespace CapriDesktop
             try { reply = Send<CompletionReply>(target, asking, 180000, listed, sign, parts, ticket, key); }
             catch (BrainException error)
             {
+#if CROSS
+                if (WantsResponses(error)) return Responses(address, named ?? model, messages, parts, asking.Limit, listed, sign, calls);
+#endif
                 if (level == ThinkingLevels.Default || pick.Extra != null || !Refused(error)) throw;
                 asking.Effort = null;
                 asking.Thinking = null;
@@ -4287,6 +4290,94 @@ namespace CapriDesktop
             if (routing && Stopped(reply)) return CutShort(Said(reply), Whole(reply), calls);
             return Read(reply, calls, limit > 400);
         }
+
+#if CROSS
+        // fix #5: some litellm models (ar-gpt-6.1-sol & co) only speak /v1/responses, chat/completions just 400s.
+        // so when the server says so, redo the same turn there. tools get flattened to the responses shape
+        internal static bool WantsResponses(BrainException e) => ((e.Message ?? "") + " " + (e.Detail ?? "")).IndexOf("/v1/responses", StringComparison.Ordinal) >= 0;
+
+        private string Responses(string address, string model, List<ChatMessage> messages, string parts, int limit, string listed, Action<HttpWebRequest> sign, List<KeyValuePair<string, ToolArguments>> calls)
+        {
+            var input = new List<object>();
+            string instructions = null;
+            foreach (ChatMessage m in messages)
+            {
+                if (m.Role == "system") { instructions = instructions == null ? m.Content : instructions + "\n" + m.Content; continue; }
+                string role = m.Role == "assistant" ? "assistant" : "user";
+                var content = new List<object>();
+                if (m.Content == Parts && parts != null)
+                {
+                    using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(parts);
+                    foreach (System.Text.Json.JsonElement p in doc.RootElement.EnumerateArray())
+                    {
+                        string type = p.GetProperty("type").GetString();
+                        if (type == "text") content.Add(new { type = "input_text", text = p.GetProperty("text").GetString() });
+                        else if (type == "image_url") content.Add(new { type = "input_image", image_url = p.GetProperty("image_url").GetProperty("url").GetString() });
+                    }
+                }
+                else if (!string.IsNullOrEmpty(m.Content)) content.Add(new { type = role == "assistant" ? "output_text" : "input_text", text = m.Content });
+                if (m.Images != null) foreach (string img in m.Images) content.Add(new { type = "input_image", image_url = "data:" + (m.ImageMime ?? "image/jpeg") + ";base64," + img });
+                if (content.Count > 0) input.Add(new { role, content });
+            }
+            var body = new Dictionary<string, object> { ["model"] = model, ["input"] = input, ["max_output_tokens"] = Math.Max(256, limit) };
+            if (instructions != null) body["instructions"] = instructions;
+            if (!string.IsNullOrEmpty(listed))
+            {
+                var tools = new List<object>();
+                using System.Text.Json.JsonDocument listing = System.Text.Json.JsonDocument.Parse(listed);
+                foreach (System.Text.Json.JsonElement t in listing.RootElement.EnumerateArray())
+                {
+                    if (!t.TryGetProperty("function", out System.Text.Json.JsonElement f)) continue;
+                    tools.Add(new
+                    {
+                        type = "function", name = f.GetProperty("name").GetString(),
+                        description = f.TryGetProperty("description", out System.Text.Json.JsonElement d) ? d.GetString() : "",
+                        parameters = f.TryGetProperty("parameters", out System.Text.Json.JsonElement ps) ? ps.Clone() : System.Text.Json.JsonDocument.Parse("{\"type\":\"object\"}").RootElement.Clone(),
+                    });
+                }
+                if (tools.Count > 0) body["tools"] = tools;
+            }
+            HttpWebRequest request = Create(address + "/v1/responses", 180000);
+            request.Method = "POST";
+            request.ContentType = "application/json";
+            sign?.Invoke(request);
+            byte[] bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body);
+            using (Stream sent = NetGate.Stream(request)) sent.Write(bytes, 0, bytes.Length);
+            string text;
+            try
+            {
+                using HttpWebResponse response = NetGate.Response(request, "brain", false);
+                using StreamReader read = new StreamReader(response.GetResponseStream(), Encoding.UTF8);
+                text = read.ReadToEnd();
+            }
+            catch (WebException error) when (error.Response is HttpWebResponse failed)
+            {
+                string detail;
+                using (StreamReader read = new StreamReader(failed.GetResponseStream(), Encoding.UTF8)) detail = read.ReadToEnd();
+                throw new BrainException("The provider turned that down: " + (detail.Length > 300 ? detail.Substring(0, 300) : detail), true) { Status = (int)failed.StatusCode, Detail = detail };
+            }
+            var said = new StringBuilder();
+            using (System.Text.Json.JsonDocument reply = System.Text.Json.JsonDocument.Parse(text))
+            {
+                if (reply.RootElement.TryGetProperty("output", out System.Text.Json.JsonElement output))
+                    foreach (System.Text.Json.JsonElement item in output.EnumerateArray())
+                    {
+                        string type = item.TryGetProperty("type", out System.Text.Json.JsonElement ty) ? ty.GetString() : "";
+                        if (type == "function_call" && calls != null)
+                        {
+                            string name = item.GetProperty("name").GetString();
+                            string args = item.TryGetProperty("arguments", out System.Text.Json.JsonElement a) ? a.GetString() ?? "{}" : "{}";
+                            calls.Add(new KeyValuePair<string, ToolArguments>(name, Hands.Read(args) ?? new ToolArguments()));
+                        }
+                        else if (type == "message" && item.TryGetProperty("content", out System.Text.Json.JsonElement parts2))
+                            foreach (System.Text.Json.JsonElement c in parts2.EnumerateArray())
+                                if (c.TryGetProperty("text", out System.Text.Json.JsonElement tx)) said.Append(tx.GetString());
+                    }
+                if (said.Length == 0 && reply.RootElement.TryGetProperty("output_text", out System.Text.Json.JsonElement flat) && flat.ValueKind == System.Text.Json.JsonValueKind.String) said.Append(flat.GetString());
+            }
+            return said.ToString();
+        }
+#endif
 
         private const int LongAsk = 2000;
 

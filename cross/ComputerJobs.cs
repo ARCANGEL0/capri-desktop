@@ -514,6 +514,9 @@ namespace CapriDesktop
                         Hands = source => SkydiveDesk.Open(desktop, source, cancel.Token),
                         Elements = SkydiveDesk.Elements, Surfaces = () => SkydiveDesk.Surfaces(desktop), Shell = SkydiveDesk.Shell, Handbook = SkydiveDesk.Handbook,
                         Settle = SkydiveRunner.Calm, WatchTakeover = tookOver => Takeover.Watch(tookOver), Announce = SkydiveDesk.Announce,
+                        ReadView = () => SkydiveDesk.readView(desktop, desk), Ask = (system, user, limit) => vision.Ask(system, user, limit),
+                        Peek = (jpeg, system, instruction) => vision.See(jpeg, system, instruction, 1200), BookJson = () => SkydiveDesk.Ask("handbook", 1 << 18),
+                        OpenApp = app => Hands.Do("open_app", new ToolArguments { Name = app }), OpenSite = site => Hands.Do("open_website", new ToolArguments { Site = site }),
                     };
                     diver.CheckAccount(job);
                     try
